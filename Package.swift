@@ -39,7 +39,7 @@ let package = Package(
         .target(name: "CArgon2", path: "Sources/Packages/Sources/CArgon2", exclude: ["LICENSE", "README.md"],
                 cSettings: [.define("ARGON2_NO_THREADS")]),
         .target(name: "VaultKit", dependencies: ["SecretKit", "SSHProtocolKit", "CArgon2"],
-                path: "Sources/Packages/Sources/VaultKit", swiftSettings: swiftSettings),
+                path: "Sources/Packages/Sources/VaultKit", resources: [localization], swiftSettings: swiftSettings),
         .testTarget(name: "VaultKitTests", dependencies: ["VaultKit", "SSHProtocolKit", "SecretKit"],
                     path: "Sources/Packages/Tests/VaultKitTests", swiftSettings: swiftSettings),
         .target(

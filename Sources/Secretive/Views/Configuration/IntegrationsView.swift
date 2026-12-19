@@ -8,8 +8,8 @@ struct IntegrationsView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                WorkspaceHeading(icon: "terminal", title: "连接配置", subtitle: "为 SSH、Git 或日常使用的 Shell 设置 KCSSH。")
-                Picker("工具", selection: $selectedInstruction) {
+                WorkspaceHeading(icon: "terminal", title: String(localized: .workspaceIntegrations), subtitle: String(localized: .workspaceIntegrationsHelp))
+                Picker(.workspaceTool, selection: $selectedInstruction) {
                     ForEach(Instructions().instructions) { group in
                         Section(group.name) {
                             ForEach(group.instructions) { instruction in

@@ -83,18 +83,18 @@ final class Secretive: NSObject, NSApplicationDelegate {
         let service = SMAppService.loginItem(identifier: Bundle.agentBundleID)
         let status = service.status
         let alert = NSAlert()
-        alert.messageText = "KCSSH 登录项"
+        alert.messageText = String(localized: .loginTitle)
         let enabled = status == .enabled
         if status == .requiresApproval {
-            alert.informativeText = "请在系统设置的「登录项与扩展」中允许 KCSSH 在后台运行。"
-            alert.addButton(withTitle: "打开系统设置")
+            alert.informativeText = String(localized: .loginApproval)
+            alert.addButton(withTitle: String(localized: .loginOpen))
         } else {
             alert.informativeText = enabled
-                ? "已设为登录时启动。停用登录项可能同时停止当前 Agent 和签名请求。"
-                : "允许 KCSSH Agent 在登录时自动启动？密钥库窗口不会自动打开。"
-            alert.addButton(withTitle: enabled ? "停用登录项" : "登录时启动")
+                ? String(localized: .loginEnabled)
+                : String(localized: .loginQuestion)
+            alert.addButton(withTitle: enabled ? String(localized: .loginDisable) : String(localized: .loginEnable))
         }
-        alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: String(localized: .editCancelButton))
         alert.buttons[0].keyEquivalent = ""
         alert.buttons[1].keyEquivalent = "\r"
         guard alert.runModal() == .alertFirstButtonReturn else { return }

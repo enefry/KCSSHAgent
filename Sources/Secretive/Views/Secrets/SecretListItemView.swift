@@ -10,7 +10,7 @@ struct SecretListItemView: View {
     var body: some View {
         HStack {
             if secret.authenticationRequirement.required {
-                Label("使用时需要认证", systemImage: "lock").foregroundStyle(.secondary)
+                Label(String(localized: .keyAuthRequired), systemImage: "lock").foregroundStyle(.secondary)
             }
             Spacer()
             Button(.secretListEditButton) { navigation.editor = .hardware(.rename(store, secret)) }

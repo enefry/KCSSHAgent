@@ -11,7 +11,7 @@ struct AuthenticationReference: @unchecked Sendable { let value: LAContext }
 /// No API returns a private key, password or vault root to another process.
 @Observable @MainActor public final class VaultStore: SecretStore {
     public let id = UUID()
-    public let name = "iCloud Keychain"
+    public let name = String(localized: .workspaceIcloud)
     public var isAvailable: Bool { lastError == nil }
     public private(set) var snapshot = VaultSnapshot.empty
     public private(set) var lastError: String?
@@ -180,14 +180,14 @@ struct AuthenticationReference: @unchecked Sendable { let value: LAContext }
         }
         func enroll(_ mode: DeviceMode, expected: Data, password: String) async throws {
             try check()
-            try await authenticate(context, reason: "允许此 Mac 快速解锁 SSH 密钥库", biometric: mode == .currentBiometrics)
+            try await authenticate(context, reason: String(localized: .vaultReasonQuick), biometric: mode == .currentBiometrics)
             try check()
             try await repository.enroll(mode, expected: expected, password: password, context: AuthenticationReference(value: context))
         }
         func offerEnrollment(_ password: String, expected: Data) async {
             guard let mode = rememberOnSuccess else { return }
             do { try await enroll(mode, expected: expected, password: password) }
-            catch { enrollmentWarning = "密钥库操作已完成。未保存快速解锁凭据，仍可使用主密码。" }
+            catch { enrollmentWarning = String(localized: .vaultEnrollmentWarning) }
         }
         switch command {
         case .initialize(let password):
@@ -197,7 +197,7 @@ struct AuthenticationReference: @unchecked Sendable { let value: LAContext }
             try await enroll(mode, expected: requireHeader(), password: password)
         case .changePassword(let old, let new):
             let expected = try requireHeader()
-            try await authenticate(context, reason: "更改密钥库主密码")
+            try await authenticate(context, reason: String(localized: .vaultReasonPassword))
             try check()
             try await repository.changePassword(expected: expected, old: old, new: new)
         default:
@@ -207,16 +207,16 @@ struct AuthenticationReference: @unchecked Sendable { let value: LAContext }
             case .backup(let key, let passphrase):
                 guard let password, password != passphrase, passphrase.count >= 12, passphrase.utf8.count <= 1024
                 else { throw VaultError.backupPassword }
-                reason = "创建加密备份 · " + key.fingerprint
+                reason = String(localized: .vaultReasonBackup(fingerprint: key.fingerprint))
             case .restore:
                 guard password != nil else { throw VaultError.locked }
-                reason = "将备份中的 SSH 密钥恢复到 iCloud 钥匙串，默认停用"
-            case .reveal: reason = "查看秘密备注"
-            case .retryDeletions: reason = "验证删除标记并清理已删除的 SSH 密钥"
-            case .delete: reason = "从 iCloud 钥匙串删除此 SSH 密钥"
-            case .enable: reason = "在此设备启用选定 SSH 密钥"
-            case .edit: reason = "更新 SSH 密钥信息及备注"
-            default: reason = "创建新的 SSH 密钥"
+                reason = String(localized: .vaultReasonRestore)
+            case .reveal: reason = String(localized: .vaultReveal)
+            case .retryDeletions: reason = String(localized: .vaultReasonCleanup)
+            case .delete: reason = String(localized: .vaultReasonDelete)
+            case .enable: reason = String(localized: .vaultReasonEnable)
+            case .edit: reason = String(localized: .vaultReasonEdit)
+            default: reason = String(localized: .vaultReasonCreate)
             }
             let passwordConfirms: Bool = switch command {
             case .create, .enable: password != nil

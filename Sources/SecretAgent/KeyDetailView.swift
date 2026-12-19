@@ -21,35 +21,35 @@ struct KeyDetailView: View {
             .listRowInsets(EdgeInsets(top: 2, leading: 0, bottom: 6, trailing: 0))
             if !entry.enabled {
                 Section {
-                    Text("这些字段尚未在本机确认。请在可信设备上核对指纹后再启用。")
+                    Text(.keyUnverified)
                         .foregroundStyle(.orange)
-                    HStack {
-                        Button("核对并在本机启用") { edit(.enable([entry])) }.buttonStyle(.borderedProminent)
-                        if pending.count > 1 { enablePending }
+                    ViewThatFits(in: .horizontal) {
+                        HStack { enableActions }
+                        VStack(alignment: .leading, spacing: 8) { enableActions }
                     }
                 }
             }
-            Section("密钥信息") {
-                value("指纹", text: key.fingerprint)
+            Section(.keyDetails) {
+                value(String(localized: .keyFingerprint), text: key.fingerprint)
                 if entry.enabled && runtime.publicationError == nil {
-                    value("公钥路径", text: publicPath, truncate: true)
+                    value(String(localized: .secretDetailPublicKeyPathLabel), text: publicPath, truncate: true)
                 }
-                DisclosureGroup("OpenSSH 公钥") {
+                DisclosureGroup(String(localized: .keyOpenssh)) {
                     Text(key.openSSH).font(.system(.callout, design: .monospaced))
                         .textSelection(.enabled)
                 }
             }
-            Section("备注") {
+            Section(.keyNotes) {
                 HStack(alignment: .firstTextBaseline) {
-                    fieldLabel("明文备注")
-                    Text(entry.note.isEmpty ? "无" : entry.note).textSelection(.enabled)
+                    fieldLabel(String(localized: .keyPlainNote))
+                    Text(entry.note.isEmpty ? String(localized: .keyNone) : entry.note).textSelection(.enabled)
                 }
                 HStack {
-                    fieldLabel("秘密备注")
-                    Text(entry.hasSecretNote ? "已单独加密" : "无").foregroundStyle(.secondary)
+                    fieldLabel(String(localized: .keySecretNote))
+                    Text(entry.hasSecretNote ? String(localized: .keyEncrypted) : String(localized: .keyNone)).foregroundStyle(.secondary)
                     Spacer()
                     if entry.hasSecretNote {
-                        Button("验证并查看", systemImage: "lock") { edit(.reveal(entry)) }
+                        Button(.keyVerifyView, systemImage: "lock") { edit(.reveal(entry)) }
                     }
                 }
             }
@@ -67,29 +67,35 @@ struct KeyDetailView: View {
     private var actions: some View {
         HStack(spacing: 10) {
             if entry.enabled {
-                Button("复制公钥", systemImage: "doc.on.doc") { copy(key.openSSH, label: "公钥") }
+                Button(.keyCopyPublic, systemImage: "doc.on.doc") { copy(key.openSSH, label: String(localized: .secretDetailPublicKeyLabel)) }
                     .buttonStyle(.borderedProminent)
             }
-            Button("编辑") { edit(.edit(entry)) }
+            Button(.secretListEditButton) { edit(.edit(entry)) }
             Menu {
-                if entry.enabled { Button("创建加密备份") { edit(.backup(entry)) } }
-                Button("从加密备份恢复…") { navigation.choosingBackup = true }
+                if entry.enabled { Button(.backupCreate) { edit(.backup(entry)) } }
+                Button(.backupRestoreMenu) { navigation.choosingBackup = true }
                 if !pending.isEmpty { enablePending }
                 Divider()
-                if entry.enabled { Button("仅在本机停用") { edit(.disable(entry)) } }
-                Button("从 iCloud 删除", role: .destructive) { edit(.delete(entry)) }
+                if entry.enabled { Button(.keyDisable) { edit(.disable(entry)) } }
+                Button(.keyDelete, role: .destructive) { edit(.delete(entry)) }
             } label: {
-                Label("更多操作", systemImage: "ellipsis").labelStyle(.iconOnly)
-            }.menuIndicator(.hidden).fixedSize().help("备份、启用与删除")
+                Label(String(localized: .keyMore), systemImage: "ellipsis").labelStyle(.iconOnly)
+            }.menuIndicator(.hidden).fixedSize().help(String(localized: .keyMoreHelp))
         }.controlSize(.large).fixedSize()
     }
 
+    @ViewBuilder private var enableActions: some View {
+        Button(.keyVerifyEnable) { edit(.enable([entry])) }.buttonStyle(.borderedProminent)
+        if pending.count > 1 { enablePending }
+    }
+
     private var enablePending: some View {
-        Button("选择并启用密钥 (\(pending.count))") { edit(.enable(pending)) }
+        Button(.keySelectEnable(count: pending.count)) { edit(.enable(pending)) }
     }
 
     private func fieldLabel(_ label: String) -> some View {
-        Text(label).frame(width: 88, alignment: .leading)
+        Text(label).fixedSize(horizontal: false, vertical: true)
+            .frame(minWidth: 88, idealWidth: 120, maxWidth: 175, alignment: .leading)
     }
 
     private func value(_ label: String, text: String, truncate: Bool = false) -> some View {
@@ -99,8 +105,8 @@ struct KeyDetailView: View {
                 .lineLimit(truncate ? 1 : nil).truncationMode(.middle).help(text).textSelection(.enabled)
             Spacer()
             if entry.enabled {
-                Button("复制\(label)", systemImage: "doc.on.doc") { copy(text, label: label) }
-                    .labelStyle(.iconOnly).buttonStyle(.borderless).help("复制\(label)")
+                Button(.keyCopy(field: label), systemImage: "doc.on.doc") { copy(text, label: label) }
+                    .labelStyle(.iconOnly).buttonStyle(.borderless).help(String(localized: .keyCopy(field: label)))
             }
         }
     }
@@ -109,6 +115,6 @@ struct KeyDetailView: View {
 
     private func copy(_ value: String, label: String) {
         NSPasteboard.general.clearContents()
-        navigation.status = NSPasteboard.general.setString(value, forType: .string) ? "已复制\(label)" : "未能写入剪贴板"
+        navigation.status = NSPasteboard.general.setString(value, forType: .string) ? String(localized: .keyCopied(field: label)) : String(localized: .keyCopyFailure)
     }
 }

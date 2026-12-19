@@ -36,6 +36,6 @@ import Common
 
     private enum LaunchError: LocalizedError {
         case differentCopy
-        var errorDescription: String? { "另一个版本的 KCSSH Agent 正在运行。请退出该版本后重试。" }
+        var errorDescription: String? { String(localized: .loginConflict) }
     }
 }

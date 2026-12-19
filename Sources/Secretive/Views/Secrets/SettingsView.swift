@@ -13,38 +13,41 @@ struct SettingsView: View {
     var body: some View {
         @Bindable var settingsStore = settingsStore
         WorkspaceForm {
-            WorkspaceHeading(icon: "slider.horizontal.3", title: "本机设置", subtitle: "解锁方式和签名请求偏好仅用于这台 Mac。")
-            Section("解锁与恢复") {
-                HStack {
-                    Text("解锁方式")
-                    Spacer()
-                    Text(vault.snapshot.mode.title).foregroundStyle(.secondary)
-                    Button("设置快速解锁") { runtime.navigation.editor = .vault(.remember) }
-                        .disabled(!vault.snapshot.hasHeader || vault.lastError != nil || !SecureEnclave.isAvailable)
-                    if vault.snapshot.mode != .password || vault.lastError != nil {
-                        Button("忘记这台 Mac") { runtime.navigation.editor = .vault(.forget) }
+            WorkspaceHeading(icon: "slider.horizontal.3", title: String(localized: .workspaceSettings), subtitle: String(localized: .workspaceSettingsHelp))
+            Section(.settingsRecovery) {
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        Text(.settingsUnlockMethod)
+                        Spacer()
+                        Text(vault.snapshot.mode.title).foregroundStyle(.secondary)
+                        unlockButtons
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(.settingsUnlockMethod)
+                        Text(vault.snapshot.mode.title).foregroundStyle(.secondary)
+                        HStack { unlockButtons }
                     }
                 }
-                LabeledContent("主密码") {
-                    Button("更改主密码") { runtime.navigation.editor = .vault(.change) }
+                LabeledContent(String(localized: .settingsMasterPassword)) {
+                    Button(.vaultChangePassword) { runtime.navigation.editor = .vault(.change) }
                         .disabled(!vault.snapshot.hasHeader || vault.lastError != nil)
                 }
-                LabeledContent("加密备份") {
-                    Button("验证或恢复…") { runtime.navigation.choosingBackup = true }
+                LabeledContent(String(localized: .settingsBackup)) {
+                    Button(.settingsRestore) { runtime.navigation.choosingBackup = true }
                 }
             }
-            Section("签名请求") {
-                LabeledContent("成功通知") {
+            Section(.settingsSigning) {
+                LabeledContent(String(localized: .noticeSuccess)) {
                     switch runtime.notifier.permission {
                     case .notDetermined:
-                        Button("允许系统通知…") { Task { await runtime.notifier.prompt() } }
+                        Button(.settingsAllowNotices) { Task { await runtime.notifier.prompt() } }
                     case .authorized, .provisional:
-                        Text("按应用授权规则发送")
-                    case nil: Text("正在读取系统通知设置…")
-                    default: Text("已在系统设置中关闭")
+                        Text(.settingsRuleNotices)
+                    case nil: Text(.settingsReadNotices)
+                    default: Text(.settingsNoNotices)
                     }
                 }
-                Text("通知仅包含签名次数。关闭通知不会跳过授权确认。")
+                Text(.settingsNoticeHelp)
                     .font(.callout).foregroundStyle(.secondary)
                 Toggle(isOn: $settingsStore.multipleRequestScreenEnabled) {
                     Text(.settingsMultipleAuthenticationEnabledLabel)
@@ -64,5 +67,13 @@ struct SettingsView: View {
             AgentStatusView(runtime: runtime)
         }
         .task { await runtime.notifier.refreshPermission() }
+    }
+
+    @ViewBuilder private var unlockButtons: some View {
+        Button(.settingsQuickUnlock) { runtime.navigation.editor = .vault(.remember) }
+            .disabled(!vault.snapshot.hasHeader || vault.lastError != nil || !SecureEnclave.isAvailable)
+        if vault.snapshot.mode != .password || vault.lastError != nil {
+            Button(.vaultForget) { runtime.navigation.editor = .vault(.forget) }
+        }
     }
 }

@@ -8,13 +8,13 @@ enum WorkspacePage: Hashable {
 
     var title: String {
         switch self {
-        case .library, .key: "iCloud 钥匙串"
-        case .hardware: "本机与智能卡"
-        case .authorization: "应用授权"
-        case .activity: "最近活动"
-        case .integrations: "连接配置"
-        case .settings: "本机设置"
-        case .about: "关于 KCSSH"
+        case .library, .key: String(localized: .workspaceIcloud)
+        case .hardware: String(localized: .workspaceHardware)
+        case .authorization: String(localized: .workspaceAuthorization)
+        case .activity: String(localized: .workspaceActivity)
+        case .integrations: String(localized: .workspaceIntegrations)
+        case .settings: String(localized: .workspaceSettings)
+        case .about: String(localized: .aboutMenuBarTitle)
         }
     }
 }
@@ -110,11 +110,11 @@ struct WorkspaceSidebar: View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("搜索密钥", text: $navigation.search)
+                TextField(String(localized: .sidebarSearch), text: $navigation.search)
                     .textFieldStyle(.plain)
                     .onSubmit { if let first = filtered.first { navigation.page = .key(first.id) } }
                 if !navigation.search.isEmpty {
-                    Button("清空", systemImage: "xmark.circle.fill") { navigation.search = "" }
+                    Button(.sidebarClear, systemImage: "xmark.circle.fill") { navigation.search = "" }
                         .buttonStyle(.plain).foregroundStyle(.secondary).labelStyle(.iconOnly)
                 }
             }
@@ -124,11 +124,11 @@ struct WorkspaceSidebar: View {
             List(selection: $navigation.page) {
                 Section {
                     if entries.isEmpty {
-                        let title = runtime.vault.snapshot.hasHeader ? "我的密钥" : "设置密钥库"
-                        Label(runtime.vault.lastError != nil ? "密钥库" : title, systemImage: "lock.icloud")
+                        let title = runtime.vault.snapshot.hasHeader ? String(localized: .sidebarKeys) : String(localized: .workspaceSetup)
+                        sidebarLabel(runtime.vault.lastError != nil ? String(localized: .sidebarVault) : title, "lock.icloud")
                             .tag(WorkspacePage.library)
                     } else if filtered.isEmpty {
-                        Text("未找到密钥").foregroundStyle(.secondary).selectionDisabled()
+                        Text(.sidebarEmpty).foregroundStyle(.secondary).selectionDisabled()
                     } else {
                         ForEach(filtered) { entry in
                             Label(entry.secret.name, systemImage: entry.enabled ? "key" : "key.slash")
@@ -139,16 +139,15 @@ struct WorkspaceSidebar: View {
                     }
                 } header: {
                     HStack {
-                        Text("iCloud 钥匙串")
+                        Text(.workspaceIcloud)
                         Spacer()
                         Text("\(entries.count)").monospacedDigit().padding(.trailing, 12)
                     }
                 }
-                Section("管理") {
+                Section(.sidebarManage) {
                     item(.hardware, "cpu")
-                    Label("应用授权", systemImage: "checkmark.shield")
+                    item(.authorization, "checkmark.shield")
                         .badge(runtime.handler.grants.count)
-                        .tag(WorkspacePage.authorization)
                     item(.activity, "clock.arrow.circlepath")
                     item(.integrations, "terminal")
                     item(.settings, "slider.horizontal.3")
@@ -164,7 +163,7 @@ struct WorkspaceSidebar: View {
                         Text(verbatim: "KCSSH").font(.headline)
                         HStack(spacing: 5) {
                             Circle().fill(runtime.startupError == nil ? Color.green : .red).frame(width: 7, height: 7)
-                            Text(runtime.startupError == nil ? "Agent 正在运行" : "Agent 启动失败")
+                            Text(runtime.startupError == nil ? String(localized: .sidebarRunning) : String(localized: .sidebarFailed))
                                 .font(.callout).foregroundStyle(.secondary)
                         }
                     }
@@ -172,13 +171,22 @@ struct WorkspaceSidebar: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain).padding(14).help("关于 KCSSH")
+            .buttonStyle(.plain).padding(14).help(String(localized: .aboutMenuBarTitle))
         }
         .navigationSplitViewColumnWidth(min: 200, ideal: 228, max: 320)
     }
 
     private func item(_ page: WorkspacePage, _ symbol: String) -> some View {
-        Label(page.title, systemImage: symbol).tag(page)
+        sidebarLabel(page.title, symbol).tag(page)
+    }
+
+    private func sidebarLabel(_ title: String, _ symbol: String) -> some View {
+        Label {
+            Text(title).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: symbol)
+        }
+        .help(title)
     }
 }
 
@@ -215,7 +223,7 @@ struct WorkspaceHeading: View {
                     if let enabled {
                         Text("·")
                         Circle().fill(enabled ? Color.green : .orange).frame(width: 7, height: 7)
-                        Text(enabled ? "本机已启用" : "待验证或已停用")
+                        Text(enabled ? String(localized: .keyEnabled) : String(localized: .keyDisabled))
                     }
                 }
                 .font(.callout).foregroundStyle(.secondary)

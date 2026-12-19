@@ -182,12 +182,16 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
             guard !policyUnavailable, rule.valid else { throw PolicyFailure.invalid }
             updated.removeAll { $0.id == rule.id }
             if !remove { updated.append(rule) }
-            let action = remove ? "移除规则" : (rule.denied ? "拒绝" : (rule.minutes == 0 ? "逐次确认" : "允许 \(rule.minutes) 分钟"))
-            reason = "\(action) · \(rule.app) · \(rule.key) · \(rule.scope.operation)"
+            let action: String
+            if remove { action = String(localized: .policyRemove) }
+            else if rule.denied { action = String(localized: .policyDeny) }
+            else if rule.minutes == 0 { action = String(localized: .policyAsk) }
+            else { action = String(localized: .policyAllow(minutes: rule.minutes)) }
+            reason = "\(action) · \(rule.app) · \(rule.key) · \(rule.scope.operationTitle)"
         } else {
             guard policyUnavailable else { throw PolicyFailure.invalid }
             updated = []
-            reason = "初始化或重建本机授权策略，清除原有规则，默认逐次确认"
+            reason = String(localized: .policyResetReason)
         }
         let context = LAContext()
         changing = context
@@ -329,10 +333,16 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
         try Task.checkCancellation()
         confirmations += 1
         if let la = context.laContext {
-            let suffix = rule.minutes == 0 ? "本次" : "\(rule.minutes) 分钟 · 预计至 \(Date.now.addingTimeInterval(Double(rule.minutes * 60)).formatted(date: .omitted, time: .shortened))"
+            let suffix: String
+            if rule.minutes == 0 {
+                suffix = String(localized: .policyOnce)
+            } else {
+                let expiry = Date.now.addingTimeInterval(Double(rule.minutes * 60)).formatted(date: .omitted, time: .shortened)
+                suffix = String(localized: .policyExpiry(minutes: rule.minutes, time: expiry))
+            }
             let scope = rule.scope
-            let source = scope.restrictionReason.map { "\(rule.app)（\($0)）" } ?? rule.app
-            la.localizedReason = "\(source) · \(rule.key) …\(scope.fingerprint.suffix(10)) · \(scope.operation) · \(suffix)"
+            let source = scope.restrictionReason.map { "\(rule.app) (\($0))" } ?? rule.app
+            la.localizedReason = "\(source) · \(rule.key) …\(scope.fingerprint.suffix(10)) · \(scope.operationTitle) · \(suffix)"
             if let answer = try await challenge?(request.secret, la, la.localizedReason) { return answer }
         }
         return try await context.evaluate(requireBiometrics: request.secret.authenticationRequirement == .biometryCurrent)
@@ -345,7 +355,7 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
         let rule = rule(for: request)
         let scope = rule.scope
         if rule.denied || (!scope.reusable && rules.contains(where: { $0.denied && $0.scope.keyID == scope.keyID })) {
-            record(rule, "策略拒绝")
+            record(rule, String(localized: .activityDenied))
             throw PolicyFailure.denied
         }
         if !request.secret.authenticationRequirement.required && rule.minutes == 0 { return context }
@@ -356,7 +366,7 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
             }
             return try await waitForAuthentication(for: request, context: context)
         } catch {
-            if start == generation { record(rule, "未批准") }
+            if start == generation { record(rule, String(localized: .activityUnapproved)) }
             throw error
         }
     }
@@ -449,7 +459,8 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
         }
         uses += 1
         if reused { reuses += 1 }
-        record(rule, reused ? "复用授权" : (rule.scope.reusable ? "签名成功" : "逐次签名"))
+        let result: LocalizedStringResource = reused ? .activityReused : (rule.scope.reusable ? .activitySigned : .activitySingle)
+        record(rule, String(localized: result))
         onSuccess?(rule, reused)
     }
 

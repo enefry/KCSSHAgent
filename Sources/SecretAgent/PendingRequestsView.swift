@@ -16,7 +16,7 @@ struct PendingRequestsView: View {
             HStack {
                 Text(.pendingRequestDescription)
                 Spacer()
-                Button("全部取消") {
+                Button(.requestsCancel) {
                     authenticationHandler.cancelPending()
                 }
             }
@@ -40,10 +40,10 @@ struct PendingRequestsView: View {
                                 VStack(alignment: .leading) {
                                     Text(first.provenance.origin.displayName)
                                         .font(.subheadline)
-                                    Text("\(first.secret.name) · \(group.element.count) 项")
+                                    Text(.requestsCount(name: first.secret.name, count: group.element.count))
                                         .font(.headline)
                                     let scope = AuthorizationScope(first)
-                                    Text(scope.operation).font(.caption).textSelection(.enabled)
+                                    Text(scope.operationTitle).font(.caption).textSelection(.enabled)
                                     if let reason = scope.restrictionReason {
                                         Text(reason).font(.caption).foregroundStyle(.orange)
                                     }

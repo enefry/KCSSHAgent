@@ -9,6 +9,18 @@ public struct AuthorizationScope: Codable, Hashable, Sendable {
     public let keyID: String
     public let fingerprint: String
     public let operation: String
+    // Scope equality and storage must not depend on the language of the UI.
+    private static let unverifiedTarget = "ssh.unverified"
+    private static let unknownTarget = "signing.unknown"
+
+    public var operationTitle: String {
+        switch operation {
+        case Self.unverifiedTarget: String(localized: .targetUnverified)
+        case Self.unknownTarget: String(localized: .targetUnknown)
+        default: operation
+        }
+    }
+
     public let restriction: Restriction?
     public var reusable: Bool { restriction == nil }
 
@@ -23,7 +35,7 @@ public struct AuthorizationScope: Codable, Hashable, Sendable {
         guard !name.isEmpty, name.count <= 48,
               name.unicodeScalars.allSatisfy({ CharacterSet.alphanumerics.contains($0) || "._- ".unicodeScalars.contains($0) })
         else { return restriction.reason }
-        return "无法核实调用链中「\(name)」的进程身份或代码签名，需逐次确认"
+        return String(localized: .restrictionProcess(name: name))
     }
 
     public enum Restriction: Hashable, Codable, Sendable {
@@ -32,16 +44,16 @@ public struct AuthorizationScope: Codable, Hashable, Sendable {
 
         public var reason: String {
             switch self {
-            case .unknownPurpose: "无法识别签名用途"
-            case .unverifiedCode: "无法核实进程凭据或调用链中的代码签名"
-            case .noApplication: "未找到可核实的来源应用"
-            case .unexpectedTool: "请求未通过对应的系统 SSH 工具"
-            case .target(.unbound): "SSH 客户端未绑定当前会话"
-            case .target(.forwarded): "转发连接不复用本机授权"
-            case .target(.invalidBinding): "主机签名或会话绑定无效"
-            case .target(.certificate): "证书请求单独确认"
-            case .target(.mismatchedKey): "用户认证载荷与请求密钥不一致"
-            case .target(.boundFileSignature): "SSH 登录连接不能复用文件签名授权"
+            case .unknownPurpose: String(localized: .restrictionUnknown)
+            case .unverifiedCode: String(localized: .restrictionUnverified)
+            case .noApplication: String(localized: .restrictionApp)
+            case .unexpectedTool: String(localized: .restrictionTool)
+            case .target(.unbound): String(localized: .restrictionUnbound)
+            case .target(.forwarded): String(localized: .restrictionForwarded)
+            case .target(.invalidBinding): String(localized: .restrictionBinding)
+            case .target(.certificate): String(localized: .restrictionCertificate)
+            case .target(.mismatchedKey): String(localized: .restrictionMismatch)
+            case .target(.boundFileSignature): String(localized: .restrictionFile)
             }
         }
     }
@@ -61,13 +73,13 @@ public struct AuthorizationScope: Codable, Hashable, Sendable {
             tool = "/usr/bin/ssh"
             limitation = info.limitation
             let digest = Data(SHA256.hash(data: info.hostKey)).base64EncodedString().replacingOccurrences(of: "=", with: "")
-            operation = info.verified ? "SSH \(info.username) @ SHA256:\(digest)" : "SSH · 未验证目标"
+            operation = info.verified ? "SSH \(info.username) @ SHA256:\(digest)" : Self.unverifiedTarget
         case .signature(let info):
             tool = "/usr/bin/ssh-keygen"
             limitation = info.limitation
             operation = "SSHSIG · " + info.namespace
         case nil:
-            operation = "未识别的签名请求"
+            operation = Self.unknownTarget
             restriction = .unknownPurpose
             return
         }
@@ -116,14 +128,14 @@ enum PolicyFailure: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .missing: "本机尚未初始化，或钥匙串中的策略凭据已丢失。"
-        case .version: "本机授权策略版本不受支持。"
-        case .locked: "钥匙串已锁定，请解锁后重试。"
-        case .unavailable: "无法访问 Agent 专用钥匙串，请检查签名权限。"
-        case .keychain(let status): "本机授权策略的钥匙串操作失败（\(status)），请检查访问组和系统解锁状态。"
-        case .denied: "已按本机授权规则拒绝。"
-        case .stale: "本机策略发生变化，请重新读取并确认。"
-        case .invalid: "授权文件缺失或校验失败。"
+        case .missing: String(localized: .policyMissing)
+        case .version: String(localized: .policyVersion)
+        case .locked: String(localized: .policyLocked)
+        case .unavailable: String(localized: .policyUnavailable)
+        case .keychain(let status): String(localized: .policyKeychain(status: status))
+        case .denied: String(localized: .policyRefused)
+        case .stale: String(localized: .policyStale)
+        case .invalid: String(localized: .policyInvalid)
         }
     }
 }

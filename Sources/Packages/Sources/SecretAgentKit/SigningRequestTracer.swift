@@ -19,7 +19,7 @@ struct SigningRequestTracer {
     }
 
     private func process(_ pid: pid_t, token: Data?, peer: Bool) -> Process {
-        let unknown = Process(pid: pid, processName: "Unknown", appName: nil, iconURL: nil,
+        let unknown = Process(pid: pid, processName: String(localized: .processUnknown), appName: nil, iconURL: nil,
                               path: "", validSignature: false, parentPID: nil)
         guard pid > 1, let before = info(pid) else { return unknown }
         let app = NSRunningApplication(processIdentifier: pid)

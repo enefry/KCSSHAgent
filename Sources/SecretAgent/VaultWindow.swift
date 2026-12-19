@@ -20,7 +20,7 @@ struct VaultWindow: View {
                 review
                     .frame(minWidth: 500, idealWidth: 600, maxWidth: .infinity,
                            minHeight: 260, idealHeight: 390, maxHeight: .infinity)
-                    .navigationTitle("SSH 签名请求")
+                    .navigationTitle(String(localized: .workspaceRequests))
             } else {
                 workspace
             }
@@ -60,7 +60,7 @@ struct VaultWindow: View {
                 if runtime.reviewing { review }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .navigationTitle(runtime.reviewing ? "SSH 签名请求" : navigation.page.title)
+            .navigationTitle(runtime.reviewing ? String(localized: .workspaceRequests) : navigation.page.title)
             .toolbar { toolbar }
         }
         .navigationSplitViewStyle(.balanced)
@@ -94,18 +94,20 @@ struct VaultWindow: View {
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
-            Button("刷新", systemImage: "arrow.clockwise") {
+            Button(.workspaceRefresh, systemImage: "arrow.clockwise") {
                 Task { await runtime.refresh(); navigation.status = nil }
             }
-            .keyboardShortcut("r").help("刷新").disabled(!runtime.canNavigate)
-            Button("立即锁定", systemImage: "lock") {
+            .keyboardShortcut("r").help(String(localized: .workspaceRefresh)).disabled(!runtime.canNavigate)
+            Button(.menuLock, systemImage: "lock") {
                 runtime.lock()
-                navigation.status = "已清除当前授权"
+                navigation.status = String(localized: .workspaceCleared)
             }
-            .keyboardShortcut("l").help("立即锁定并清除当前授权")
+            .keyboardShortcut("l").help(String(localized: .workspaceLockHelp))
         }
         ToolbarItem(placement: .primaryAction) {
-            Button(runtime.creationTitle, systemImage: "plus") { runtime.createKey() }
+            let title = navigation.page == .hardware ? String(localized: .menuNewKey) : runtime.creationTitle
+            Button(title, systemImage: "plus") { runtime.createKey() }
+                .accessibilityLabel(runtime.creationTitle)
                 .labelStyle(.titleAndIcon).buttonStyle(.borderedProminent)
                 .disabled(!runtime.canCreateKey)
                 .help(runtime.creationTitle + " (⌘N)")
@@ -117,20 +119,19 @@ struct VaultWindow: View {
         if let error = runtime.publicationError { Text(error).foregroundStyle(.orange).padding(8) }
         if vault.snapshot.pendingDeletions > 0 {
             HStack {
-                Text("已停用 \(vault.snapshot.pendingDeletions) 把待清理的密钥，正在等待同步删除。")
-                Button("验证并重试清理") { navigation.editor = .vault(.retryDeletions) }
+                Text(.workspaceDeletions(count: vault.snapshot.pendingDeletions))
+                Button(.workspaceRetryCleanup) { navigation.editor = .vault(.retryDeletions) }
             }.padding(8)
         }
         if runtime.handler.policyUnavailable, navigation.page != .authorization, navigation.page != .about {
             HStack(spacing: 10) {
                 Label {
-                    Text("本机授权尚未配置或无法验证，已暂停签名。")
-                        .fixedSize(horizontal: false, vertical: true)
+                    Text(.workspacePolicyWarning)
                 } icon: {
                     Image(systemName: "exclamationmark.shield").foregroundStyle(.orange)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Button("查看应用授权") { navigation.page = .authorization }
+                Button(.workspaceShowPolicy) { navigation.page = .authorization }
                     .fixedSize()
             }
             .padding(.horizontal, 20).padding(.vertical, 8).background(.orange.opacity(0.09))
@@ -187,6 +188,6 @@ struct VaultWindow: View {
             guard runtime.canNavigate else { return }
             navigation.hardwareSelection = .certificate(wrapped.id)
             navigation.page = .hardware
-        } catch { navigation.status = "证书导入失败。请检查所选的 .pub 文件。" }
+        } catch { navigation.status = String(localized: .workspaceImportError) }
     }
 }

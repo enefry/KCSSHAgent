@@ -24,7 +24,7 @@ struct HardwareEditorView: View {
         VStack(alignment: .leading) {
             switch editor {
             case .create(let store):
-                Text("新建本机硬件密钥").font(.title2.bold()).padding(.horizontal, 24)
+                Text(.hardwareNew).font(.title2.bold()).padding(.horizontal, 24)
                 CreateSecretView(store: store) { created in
                     if let created, navigation.editID == ticket {
                         navigation.hardwareSelection = .secret(store.id, created.id)
@@ -52,15 +52,15 @@ struct StoreListView: View {
     var body: some View {
         @Bindable var navigation = navigation
         VStack(spacing: 0) {
-            WorkspaceHeading(icon: "cpu", title: "本机与智能卡",
-                             subtitle: "硬件密钥仅在本机使用。拖入 .pub 文件添加 SSH 证书。")
+            WorkspaceHeading(icon: "cpu", title: String(localized: .workspaceHardware),
+                             subtitle: String(localized: .hardwareHelp))
                 .padding(24)
             if items.isEmpty {
-                ContentUnavailableView("尚无硬件密钥", systemImage: "cpu",
-                    description: Text("可在本机创建 Secure Enclave 密钥，或连接智能卡。"))
+                ContentUnavailableView(String(localized: .hardwareEmpty), systemImage: "cpu",
+                    description: Text(.hardwareEmptyHelp))
                     .frame(maxHeight: .infinity)
             } else {
-                Picker("密钥或证书", selection: $navigation.hardwareSelection) {
+                Picker(.hardwarePicker, selection: $navigation.hardwareSelection) {
                     ForEach(stores) { store in
                         ForEach(store.secrets) { secret in
                             Text(store.name + " · " + secret.name)
@@ -68,7 +68,7 @@ struct StoreListView: View {
                         }
                     }
                     ForEach(runtime.certificates.certificates) { certificate in
-                        Text("证书 · " + certificate.name).tag(Optional(HardwareSelection.certificate(certificate.id)))
+                        Text(.hardwareCertificate(name: certificate.name)).tag(Optional(HardwareSelection.certificate(certificate.id)))
                     }
                 }
                 .padding(.horizontal, 24)

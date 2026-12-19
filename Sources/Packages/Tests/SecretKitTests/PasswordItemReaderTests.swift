@@ -38,8 +38,11 @@ struct PasswordItemReaderTests {
     @Test func unavailableKeychainIsNotAnEmptyVault() {
         let locked = KeychainError(statusCode: errSecInteractionNotAllowed).localizedDescription
         let invalid = KeychainError(statusCode: errSecDecode).localizedDescription
-        #expect(locked.contains("解锁"))
-        #expect(invalid.contains("不要重新创建"))
+        #expect(locked == String(localized: .keychainLocked))
+        #expect(invalid == String(localized: .keychainIncomplete))
+        #expect(locked != invalid)
+        #expect(locked != "keychain_locked")
+        #expect(invalid != "keychain_incomplete")
         #expect(!locked.contains("SecretKit.KeychainError"))
     }
 

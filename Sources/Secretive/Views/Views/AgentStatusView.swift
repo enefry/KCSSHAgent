@@ -7,9 +7,9 @@ struct AgentStatusView: View {
 
     var body: some View {
         Section("KCSSH Agent") {
-            DisclosureGroup(runtime.startupError ?? "正在运行") {
+            DisclosureGroup(runtime.startupError ?? String(localized: .agentRunning)) {
                 if let date = NSRunningApplication.current.launchDate {
-                    LabeledContent("启动时间", value: date.formatted())
+                    LabeledContent(String(localized: .agentDetailsRunningSinceTitle), value: date.formatted())
                 }
                 ConfigurationItemView(title: .agentDetailsSocketPathTitle, value: URL.socketPath,
                                       action: .copy(URL.socketPath))
@@ -23,12 +23,12 @@ struct AgentStatusView: View {
             #endif
             HStack {
                 if let host = Bundle.kcHostURL {
-                    Button("管理登录项…") { Task { await showLoginConfirmation(host) } }
+                    Button(.agentLogin) { Task { await showLoginConfirmation(host) } }
                 } else {
-                    Text("请从 KCSSH 主程序启动以管理登录项。").foregroundStyle(.secondary)
+                    Text(.agentLoginHelp).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("关于 KCSSH") { runtime.navigation.page = .about }
+                Button(.aboutMenuBarTitle) { runtime.navigation.page = .about }
             }
             if let error { Text(error).foregroundStyle(.red) }
         }
@@ -47,7 +47,7 @@ struct AgentStatusView: View {
                     try await Task.sleep(for: .milliseconds(50))
                 }
                 guard launcher.isFinishedLaunching, !launcher.isTerminated else {
-                    error = "无法打开登录项设置，请重新打开 KCSSH 后重试。"
+                    error = String(localized: .agentLoginError)
                     return
                 }
             }

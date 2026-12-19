@@ -11,13 +11,18 @@
     "supported": [
       "ca",
       "de",
+      "el",
+      "es",
       "fi",
       "fr",
       "it",
+      "ja",
       "ko",
       "pl",
       "pt-BR",
       "ru",
+      "zh-Hans",
+      "zh-Hant",
     ],
   },
   "files": [
@@ -95,6 +100,13 @@
         },
         { "path": "Secretive.entitlements" },
         {
+          "path": "InfoPlist.xcstrings",
+          "target-membership": [
+            "Secretive/resources",
+            "SecretAgent/resources",
+          ],
+        },
+        {
           "path": "<PROJECT>/Packages/Resources/Localizable.xcstrings",
           "target-membership": [
             "Secretive/resources",
@@ -127,18 +139,6 @@
         { "path": "PendingRequestsView.swift", "target-membership": [ "SecretAgent/compile-sources" ] },
         { "path": "XPCHostsfileReader.swift", "target-membership": [ "SecretAgent/compile-sources" ] },
         { "path": "CertificateMigrator.swift", "target-membership": [ "SecretAgent/compile-sources" ] },
-        {
-          "kind": "variant-group",
-          "name": "Main.storyboard",
-          "target-membership": [
-            "SecretAgent/resources",
-          ],
-          "children": [
-            {
-              "path": "en.lproj/Main.storyboard",
-            },
-          ],
-        },
         { "path": "Info.plist" },
         { "path": "<PROJECT>/SecretAgent/InternetAccessPolicy.plist", "target-membership": [ "SecretAgent/resources" ] },
         { "path": "SecretAgent.entitlements" },

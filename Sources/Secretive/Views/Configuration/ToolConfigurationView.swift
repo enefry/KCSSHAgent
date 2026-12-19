@@ -15,9 +15,9 @@ struct ToolConfigurationView: View {
     var body: some View {
         Form {
             if selectedInstruction.requiresSecret {
-                Section("iCloud 钥匙串") {
-                    Text("在密钥详情的「连接与签名」中复制 SSH 登录配置和 Git 仓库命令。")
-                    Button("查看 iCloud 密钥") {
+                Section(.workspaceIcloud) {
+                    Text(.workspaceConnectHelp)
+                    Button(.workspaceShowKeys) {
                         runtime.navigation.page = .library
                         runtime.navigation.reconcile(runtime.vault.snapshot.entries)
                     }
@@ -25,7 +25,7 @@ struct ToolConfigurationView: View {
                 if hardwareKeys.isEmpty {
                     Section {
                         Text(.integrationsConfigureUsingSecretEmptyCreate)
-                        Button("管理本机密钥") { runtime.navigation.page = .hardware }
+                        Button(.workspaceManageKeys) { runtime.navigation.page = .hardware }
                     }
                 } else {
                     Section {

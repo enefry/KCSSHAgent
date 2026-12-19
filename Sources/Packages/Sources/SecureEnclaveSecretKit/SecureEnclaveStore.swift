@@ -217,7 +217,7 @@ extension SecureEnclave.Store {
         ]) else { return }
         let wrapped: [SecureEnclave.Secret] = typed.compactMap {
             do {
-                let name = $0[kSecAttrLabel] as? String ?? String(localized: "unnamed_secret")
+                let name = $0[kSecAttrLabel] as? String ?? String(localized: .unnamedSecret)
                 guard let attributesData = $0[kSecAttrGeneric] as? Data,
                 let id = $0[kSecAttrAccount] as? String else {
                     throw MissingAttributesError()

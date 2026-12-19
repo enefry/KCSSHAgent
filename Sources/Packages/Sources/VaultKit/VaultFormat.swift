@@ -7,21 +7,21 @@ public enum VaultError: LocalizedError, Equatable {
     case signing, invalid, unsupported, conflict, locked, missing, duplicate, parameters, tooLarge, revoked, password, notTrusted, busy
     public var errorDescription: String? {
         switch self {
-        case .backup: "备份密码不正确，或文件不完整。"
-        case .backupPassword: "请使用独立的备份密码，至少 12 个字符且不超过 1024 字节。"
-        case .signing: "缺少 Agent 专用钥匙串权限。请使用带有开发团队和描述文件的签名版本。"
-        case .invalid: "密钥库记录无法通过验证，原始数据已保留。"
-        case .unsupported: "记录格式过新或不受支持，已停止写入。"
-        case .conflict: "记录版本冲突，请刷新并核对指纹。"
-        case .locked: "密钥库已锁定，请重新验证。"
-        case .missing: "密钥库数据尚未到达或已被删除。"
-        case .duplicate: "检测到重复的密钥库或公钥，不能自动选择。"
-        case .parameters: "名称不能为空，主密码至少 12 个字符。"
-        case .tooLarge: "记录或备注超出长度限制，未写入。"
-        case .revoked: "密钥已停用或操作已取消。"
-        case .password: "主密码不正确，或密钥库头已损坏。"
-        case .notTrusted: "此设备尚未启用快速解锁。"
-        case .busy: "请等待当前操作完成。"
+        case .backup: String(localized: .vaultErrorBackup)
+        case .backupPassword: String(localized: .vaultErrorBackupPassword)
+        case .signing: String(localized: .vaultErrorSigning)
+        case .invalid: String(localized: .vaultErrorInvalid)
+        case .unsupported: String(localized: .vaultErrorUnsupported)
+        case .conflict: String(localized: .vaultErrorConflict)
+        case .locked: String(localized: .vaultErrorLocked)
+        case .missing: String(localized: .vaultErrorMissing)
+        case .duplicate: String(localized: .vaultErrorDuplicate)
+        case .parameters: String(localized: .vaultErrorParameters)
+        case .tooLarge: String(localized: .vaultErrorTooLarge)
+        case .revoked: String(localized: .vaultErrorRevoked)
+        case .password: String(localized: .vaultErrorPassword)
+        case .notTrusted: String(localized: .vaultErrorTrust)
+        case .busy: String(localized: .vaultErrorBusy)
         }
     }
 }

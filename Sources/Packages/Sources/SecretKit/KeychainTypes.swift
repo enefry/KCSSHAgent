@@ -84,15 +84,15 @@ public struct KeychainError: LocalizedError {
     public var errorDescription: String? {
         switch statusCode {
         case errSecInteractionNotAllowed, errSecNotAvailable:
-            "钥匙串暂不可用。请解锁这台 Mac 后刷新。"
+            String(localized: .keychainLocked)
         case errSecMissingEntitlement:
-            "无法访问钥匙串。请检查 KCSSH Agent 的签名和访问组。"
+            String(localized: .keychainPermissions)
         case errSecDecode:
-            "无法完整读取钥匙串记录。请等待同步后刷新，暂时不要重新创建密钥库。"
+            String(localized: .keychainIncomplete)
         case let code?:
-            "访问钥匙串失败（OSStatus \(code)）。请稍后刷新。"
+            String(localized: .keychainStatus(code: code))
         case nil:
-            "访问钥匙串失败。请稍后刷新。"
+            String(localized: .keychainFailure)
         }
     }
 

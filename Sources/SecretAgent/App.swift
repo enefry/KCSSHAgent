@@ -20,15 +20,15 @@ struct SecretAgent: App {
 
     var body: some Scene {
         MenuBarExtra {
-            Button("打开 KCSSH") { runtime.showVault() }
-            Button("立即锁定") { runtime.lock() }
+            Button(.menuOpen) { runtime.showVault() }
+            Button(.menuLock) { runtime.lock() }
             Divider()
             ForEach(Array(runtime.handler.grants.values)) { grant in
-                Button("撤销 \(grant.rule.app) · \(grant.rule.key)") { runtime.handler.revoke(grant.rule.scope) }
+                Button(.menuRevoke(app: grant.rule.app, key: grant.rule.key)) { runtime.handler.revoke(grant.rule.scope) }
             }
-            Text(runtime.handler.policyUnavailable ? "请先设置本机授权" : "\(runtime.handler.grants.count) 项当前授权")
+            Text(runtime.handler.policyUnavailable ? String(localized: .menuSetup) : String(localized: .menuGrants(count: runtime.handler.grants.count)))
             Divider()
-            Button("退出 KCSSH 与 Agent") { runtime.quit() }
+            Button(.menuQuit) { runtime.quit() }
         } label: {
             Image("MenuShield")
                 .renderingMode(.template)
@@ -52,16 +52,16 @@ struct SecretAgent: App {
                 Button(.aboutMenuBarTitle) { runtime.showVault(.about) }.disabled(!runtime.canNavigate)
             }
             CommandGroup(replacing: .appSettings) {
-                Button("本机设置…") { runtime.showVault(.settings) }
+                Button(.menuSettings) { runtime.showVault(.settings) }
                     .keyboardShortcut(",").disabled(!runtime.canNavigate)
-                Button("连接配置") { runtime.showVault(.integrations) }.disabled(!runtime.canNavigate)
+                Button(.workspaceIntegrations) { runtime.showVault(.integrations) }.disabled(!runtime.canNavigate)
             }
             CommandGroup(replacing: .help) {
-                Link("KCSSH 使用帮助", destination: URL(string: "https://github.com/enefry/KCSSHAgent#readme")!)
+                Link(String(localized: .menuHelp), destination: URL(string: "https://github.com/enefry/KCSSHAgent#readme")!)
             }
             CommandGroup(replacing: .appTermination) {
-                Button("关闭 KCSSH，保留 Agent") { dismissWindow(id: "vault") }.keyboardShortcut("q")
-                Button("退出 KCSSH 与 Agent") { runtime.quit() }
+                Button(.menuClose) { dismissWindow(id: "vault") }.keyboardShortcut("q")
+                Button(.menuQuit) { runtime.quit() }
             }
             SidebarCommands()
         }
@@ -111,9 +111,9 @@ extension EnvironmentValues {
     }
 
     var creationTitle: String {
-        if navigation.page == .hardware { return "新建本机密钥" }
-        if !vault.snapshot.hasHeader && vault.lastError == nil { return "设置密钥库" }
-        return "新建密钥"
+        if navigation.page == .hardware { return String(localized: .menuHardwareKey) }
+        if !vault.snapshot.hasHeader && vault.lastError == nil { return String(localized: .workspaceSetup) }
+        return String(localized: .menuNewKey)
     }
 
     var canCreateKey: Bool {
@@ -238,7 +238,7 @@ extension EnvironmentValues {
                     session.onClose = { task.cancel() }
                 }
             } catch {
-                startupError = "SSH Agent 无法建立本机连接。请检查 socket 路径和权限。"
+                startupError = String(localized: .agentSocketFailure)
             }
         }
         Task {
@@ -267,7 +267,7 @@ extension EnvironmentValues {
             try publicFiles.generatePublicKeys(for: stores.allSecrets, clear: true)
             publicationError = nil
         } catch {
-            publicationError = "公钥文件更新失败。请检查目录权限并点按「刷新」重试。"
+            publicationError = String(localized: .agentPublishFailure)
         }
     }
 
@@ -372,13 +372,13 @@ struct PasswordPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Label("确认本次 SSH 签名", systemImage: "signature").font(.title2)
+            Label(String(localized: .promptTitle), systemImage: "signature").font(.title2)
             Text(prompt.reason ?? "").fixedSize(horizontal: false, vertical: true)
-            SecureField("密钥库主密码", text: $password).focused($focused).textFieldStyle(.roundedBorder)
+            SecureField(String(localized: .vaultMasterPassword), text: $password).focused($focused).textFieldStyle(.roundedBorder)
             HStack {
                 Spacer()
-                Button("取消") { prompt.finish(nil) }.keyboardShortcut(.cancelAction)
-                Button("批准签名") { prompt.finish(password) }.keyboardShortcut(.defaultAction).disabled(password.isEmpty)
+                Button(.editCancelButton) { prompt.finish(nil) }.keyboardShortcut(.cancelAction)
+                Button(.promptApprove) { prompt.finish(password) }.keyboardShortcut(.defaultAction).disabled(password.isEmpty)
             }
         }
         .padding(24).frame(width: 460)
