@@ -1,12 +1,13 @@
 import Foundation
 import Observation
 import Security
+import SecretKit
 import OSLog
 
 // Setting store backed by macOS keychain for stronger guarantees around ownership/other-process-modification than UserDefaults offers.
 @Observable @MainActor public final class SettingsStore: Sendable {
 
-    private let logger = Logger(subsystem: "com.maxgoedjen.secretive.settings", category: "SettingsStore")
+    private let logger = Logger(subsystem: Constants.keyTag, category: "SettingsStore")
 
     public init() {
     }
@@ -109,7 +110,7 @@ extension SettingsStore {
 
     enum Constants {
         static let keyClass = kSecClassGenericPassword as String
-        static let keyTag = "app.kcssh.settings"
+        static let keyTag = KCSSHIdentifier.base + ".settings"
     }
 
 }

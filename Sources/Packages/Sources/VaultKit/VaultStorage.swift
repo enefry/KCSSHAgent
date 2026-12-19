@@ -22,7 +22,7 @@ enum PrivateKeychain {
         var q: [CFString: Any] = [
             kSecClass: kSecClassGenericPassword,
             kSecUseDataProtectionKeychain: true,
-            kSecAttrService: "app.kcssh.v1." + service,
+            kSecAttrService: KCSSHIdentifier.base + ".v1." + service,
             kSecAttrSynchronizable: sync,
             kSecAttrAccessGroup: group
         ]
@@ -99,7 +99,7 @@ struct DeviceWrap: Codable {
     private static let suite = HPKE.Ciphersuite.P256_SHA256_AES_GCM_256
 
     private static func info(_ header: Envelope, _ key: DeviceKey, _ mode: DeviceMode) -> Data {
-        Data("app.kcssh.device.v1".utf8) + header.identity + key.publicKey.x963Representation.digest + Data(mode.rawValue.utf8)
+        Data((KCSSHIdentifier.base + ".device.v1").utf8) + header.identity + key.publicKey.x963Representation.digest + Data(mode.rawValue.utf8)
     }
 
     static func create(master: SymmetricKey, header: Envelope, mode: DeviceMode,

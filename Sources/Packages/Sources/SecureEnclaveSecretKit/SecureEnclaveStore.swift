@@ -290,7 +290,7 @@ extension SecureEnclave.Store {
 
     enum Constants {
         static let keyClass = kSecClassGenericPassword as String
-        static let keyTag = "app.kcssh.hardware"
+        static let keyTag = KCSSHIdentifier.base + ".hardware"
         static let notificationToken = UUID().uuidString
     }
     

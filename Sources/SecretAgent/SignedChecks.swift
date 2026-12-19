@@ -84,7 +84,10 @@ import SSHProtocolKit
     /// Read only attributes in our two random namespaces. Check both sync domains
     /// independently of the storage implementation, including after cleanup.
     private static func checkKeychainAttributes(_ id: UUID, _ peerID: UUID, removed: Bool) throws {
-        guard let group = AgentKeychain.accessGroup else { throw VaultError.signing }
+        guard let group = AgentKeychain.accessGroup, let bundleID = Bundle.main.bundleIdentifier,
+              bundleID.hasSuffix(".SecretAgent") else { throw VaultError.signing }
+        // Independently verify the actual service names against the signed Agent's ID.
+        let base = String(bundleID.dropLast(".SecretAgent".count))
         let context = LAContext()
         context.interactionNotAllowed = true
         defer { context.invalidate() }
@@ -110,13 +113,13 @@ import SSHProtocolKit
                       row[kSecAttrAccessible] as? String == protection as String &&
                       row[kSecValueData] == nil
                   }) else {
-                let kind = service.hasPrefix("app.kcssh.policy.") ? "policy" : String(service.split(separator: ".").last ?? "")
+                let kind = service.hasPrefix(base + ".policy.") ? "policy" : String(service.split(separator: ".").last ?? "")
                 emit("FAIL Keychain attributes \(kind), rows=\(rows?.count ?? -1)")
                 throw Failure.unexpected
             }
         }
         for storeID in [id, peerID] {
-            let prefix = "app.kcssh.v1.verification." + storeID.uuidString + "."
+            let prefix = base + ".v1.verification." + storeID.uuidString + "."
             let deletions = storeID == id ? 2 : 1
             try check(prefix + "header", sync: true, count: 1...1)
             try check(prefix + "key", sync: true, count: 1...1)
@@ -126,7 +129,7 @@ import SSHProtocolKit
             try check(prefix + "device", sync: false, count: 0...0)
             try check(prefix + "pending", sync: false, count: 0...0)
         }
-        try check("app.kcssh.policy.verification." + id.uuidString, sync: false, count: 1...1)
+        try check(base + ".policy.verification." + id.uuidString, sync: false, count: 1...1)
         emit(removed ? "PASS no remaining items in either Keychain domain across 15 test services"
                      : "PASS Keychain sync enabled for header, key and deletion, device-only for index, anchors and policy")
     }

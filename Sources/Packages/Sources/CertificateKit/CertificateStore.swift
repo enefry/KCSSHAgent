@@ -139,7 +139,7 @@ extension CertificateStore {
 
     enum Constants {
         static let keyClass = kSecClassGenericPassword as String
-        static let keyTag = "app.kcssh.certificates"
+        static let keyTag = KCSSHIdentifier.base + ".certificates"
         static let notificationToken = UUID().uuidString
     }
     
@@ -151,8 +151,8 @@ extension CertificateStore {
 extension NSNotification.Name {
 
     // Distributed notification that keys were modified out of process (ie, that the management tool added/removed certificates)
-    public static let certificateStoreUpdated = NSNotification.Name("app.kcssh.certificateStore.updated")
+    public static let certificateStoreUpdated = NSNotification.Name(KCSSHIdentifier.base + ".certificateStore.updated")
     // Internal notification that certificates were reloaded from the backing store.
-    public static let certificateStoreReloaded = NSNotification.Name("app.kcssh.certificateStore.reloaded")
+    public static let certificateStoreReloaded = NSNotification.Name(KCSSHIdentifier.base + ".certificateStore.reloaded")
 
 }

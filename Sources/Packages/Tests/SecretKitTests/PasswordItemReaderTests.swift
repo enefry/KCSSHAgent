@@ -4,6 +4,14 @@ import Testing
 @testable import SecretKit
 
 struct PasswordItemReaderTests {
+    @Test func keychainServicesUseTheConfiguredProductID() {
+        for base in ["win.tools4me.kcsshagent", "org.example.Host.SSH"] {
+            #expect(KCSSHIdentifier.base(for: base + ".Host") == base)
+            #expect(KCSSHIdentifier.base(for: base + ".SecretAgent") == base)
+            #expect(KCSSHIdentifier.base(for: base) == base)
+        }
+    }
+
     private func query(sync: Bool) -> [CFString: Any] {
         [kSecClass: kSecClassGenericPassword, kSecAttrService: "test.vault",
          kSecAttrAccessGroup: "test.agent", kSecUseDataProtectionKeychain: true,

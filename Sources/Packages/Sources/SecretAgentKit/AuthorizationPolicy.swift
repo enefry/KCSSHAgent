@@ -154,17 +154,17 @@ struct PolicyFiles: PolicyStorage {
 
     init() {
         directory = URL.homeDirectory.appending(path: "Library/Application Support/KCSSHAgent/Rules")
-        service = "app.kcssh.policy.v1"
+        service = KCSSHIdentifier.base + ".policy.v1"
     }
 
     #if DEBUG
     init(verificationID: UUID) {
         directory = URL.temporaryDirectory.appending(path: "KCSSHPolicy-" + verificationID.uuidString)
-        service = "app.kcssh.policy.verification." + verificationID.uuidString
+        service = KCSSHIdentifier.base + ".policy.verification." + verificationID.uuidString
     }
 
     func removeVerificationData(_ id: UUID) throws {
-        guard service == "app.kcssh.policy.verification." + id.uuidString,
+        guard service == KCSSHIdentifier.base + ".policy.verification." + id.uuidString,
               directory.lastPathComponent == "KCSSHPolicy-" + id.uuidString else { throw PolicyFailure.invalid }
         let status = SecItemDelete(KeychainDictionary(try query()))
         guard status == errSecSuccess || status == errSecItemNotFound, try read() == nil else {

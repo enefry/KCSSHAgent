@@ -2,11 +2,13 @@
 
 基线为 Secretive `4a54399`，最低系统 macOS 15。首轮已实现密钥库、Agent、管理界面和应用授权。开发签名版已在解锁的 Mac 上使用真实钥匙串的隔离条目完成免交互测试和 Touch ID 签名验收。双机同步和部分界面操作仍待验收，请使用新建的专用测试密钥。原始设计与完整验收清单见 [规划](KCSSHAgent-Plan.md)。
 
-应用名为 **KCSSH**，内置签名服务为 **KCSSH Agent**。Xcode 工程和 Scheme 名沿用上游的 Secretive 和 SecretAgent。此次改名保留 Bundle ID、钥匙串访问组、授权策略目录和加密数据格式。
+应用名为 **KCSSH**，内置签名服务为 **KCSSH Agent**。Xcode 工程和 Scheme 名沿用上游的 Secretive 和 SecretAgent。主程序和 Agent 使用相同的基础 Bundle ID。
+
+钥匙串服务名取自当前构建的基础 Bundle ID。默认密钥库头为 `win.tools4me.kcsshagent.v1.header`，每把同步密钥各有一条 `win.tools4me.kcsshagent.v1.key` 记录，本机授权策略使用 `win.tools4me.kcsshagent.policy.v1`。在“钥匙串访问”的 iCloud 或本地项目中可以尝试搜索该前缀。切换到新前缀后，第一台 Mac 需重新建库并配置本机授权。快速解锁可按需重新登记。应用不会自动迁移或清除早期开发版的数据。
 
 ## 第一次运行
 
-1. 用同一开发团队和同一组 Bundle ID 签名。主程序与登录项由 [Config.xcconfig](../Sources/Config/Config.xcconfig) 中的 `SECRETIVE_BASE_BUNDLE_ID` 分别追加 `.Host` 和 `.SecretAgent`。Debug 可直接在 Xcode 中为六个目标选择同一团队，目标中明确填写的团队优先于配置文件。使用变量配置时，可在被 Git 忽略的 `Sources/Config/OpenSource.xcconfig` 中设置 `SECRETIVE_DEVELOPMENT_TEAM_OSS` 和 `SECRETIVE_BASE_BUNDLE_ID_OSS`。[配置脚本](../configure_team_id.sh) 会重写该文件，运行前应核对基础标识。改变标识可能使旧的访问组不可见。手动签名 Release 时，用 `KCSSH_HOST_RELEASE_PROFILE` 和 `KCSSH_AGENT_RELEASE_PROFILE` 分别指定自己的 Developer ID 描述文件。
+1. 用同一开发团队和同一组 Bundle ID 签名。主程序与登录项由 [Config.xcconfig](../Sources/Config/Config.xcconfig) 中的 `SECRETIVE_BASE_BUNDLE_ID` 分别追加 `.Host` 和 `.SecretAgent`。Debug 可直接在 Xcode 中为六个目标选择同一团队，目标中明确填写的团队优先于配置文件。使用变量配置时，可在被 Git 忽略的 `Sources/Config/OpenSource.xcconfig` 中设置 `SECRETIVE_DEVELOPMENT_TEAM_OSS` 和 `SECRETIVE_BASE_BUNDLE_ID_OSS`。[配置脚本](../configure_team_id.sh) 只写入开发团队，基础标识默认取工程配置。如果需要自定义基础标识，运行脚本后再设置覆盖值。改变标识可能使旧的访问组不可见。手动签名 Release 时，用 `KCSSH_HOST_RELEASE_PROFILE` 和 `KCSSH_AGENT_RELEASE_PROFILE` 分别指定自己的 Developer ID 描述文件。
 2. 在系统设置中启用 iCloud 密码与钥匙串。打开 KCSSH 会直接进入「iCloud 钥匙串」。关闭窗口后，可从菜单栏的盾牌图标再次打开。登录时启动须在「本机设置 → 管理登录项」中另行确认。详见[单窗口操作说明](../Design/DESIGN.md)。
 3. 进入「应用授权」，首次使用须本机认证后初始化。已配置的机器如果报错，应先重试读取并检查签名、钥匙串和策略文件。重建会清空已有规则，包括拒绝规则。
 4. 第一台 Mac 创建密钥库，设置至少 12 个字符的独立长密码。新建密钥默认选中 ECDSA-384，另可选 Ed25519。名称、明文备注、指纹和公钥可在库锁定时预览。敏感内容请写在秘密备注中。建库时可以勾选本机快速解锁，默认关闭。也可稍后从「本机设置」开启或忘记本机凭据。

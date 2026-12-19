@@ -193,7 +193,7 @@ SSHKeyRecordV1
 
 **编码与认证范围**
 
-1. service 按应用和记录类型隔离，account 仅存随机库 ID 和逻辑记录 ID，库头使用保留 ID。名称、备注、公钥、指纹均放在值内。条目大小及可选字段存在性可能可见。
+1. service 以主程序和 Agent 共用的基础 Bundle ID 为前缀，追加版本和记录类型（如 `.v1.header`、`.v1.key`）。Agent 专用访问组由签名决定。account 仅存随机库 ID 和逻辑记录 ID，库头使用保留 ID。名称、备注、公钥、指纹均放在值内。条目大小及可选字段存在性可能可见。
 2. 公共头顺序为 `magic | formatVersion | kind | suite | vaultID | keyEpoch | recordID | revision | previousDigest | flags | optionsLength | options | bodyLength`。固定标识 KCSA，版本 2 字节，类型和套件各 1 字节，ID 各 16 字节，代次和修订号各 8 字节，前序摘要为 32 字节 SHA-256，flags 和 bodyLength 各 4 字节，optionsLength 为 2 字节。整数大端编码。修订号从 1 起，首条修订的前序摘要全零。库头和删除标记的 body 使用 AES-GCM，认证原始头及逻辑命名空间，删除标记独立派生密钥。库头在 body 后附加 32 字节的 headerMAC，用 K 独立派生校验密钥，使已登记设备能在不知道新主密码时验证同步过来的新库头。
 3. SSH 记录的 body 按字段编号排序，使用 `fieldID | flags | length | value` 编码，尾部附 recordMAC。字段表固定每个编号的保护方式，禁止编号复用、重复字段、越界长度、缺少必填字段及私钥或秘密备注明文降级。未知可选字段原样保留。遇到未知关键字段、版本或无法无损保留的结构时停止签名和写入。M0 固定字段编号、长度限制及测试向量。
 4. 使用 HKDF-SHA256 从 K 按版本、库 ID、代次、记录 ID 和用途独立派生各字段加密密钥与认证密钥。每次重新加密某一字段使用新的 12 字节随机 nonce 和 16 字节 GCM 标签。字段 AAD 绑定版本、套件、库 ID、代次、记录 ID、字段编号、算法和公钥指纹。可变的名称、明文备注及修订信息由整条记录的 MAC 保护，避免修改备注时重加密私钥。

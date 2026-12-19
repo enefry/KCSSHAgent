@@ -1,6 +1,19 @@
 import Foundation
 import Security
 
+/// Host and Agent share the product name, but access rights are still determined
+/// by the entitlements of the process issuing a Keychain query.
+package enum KCSSHIdentifier {
+    package static let base = base(for: Bundle.main.bundleIdentifier ?? "KCSSH")
+
+    static func base(for bundleID: String) -> String {
+        for suffix in [".Host", ".SecretAgent"] where bundleID.hasSuffix(suffix) {
+            return String(bundleID.dropLast(suffix.count))
+        }
+        return bundleID
+    }
+}
+
 /// The Agent's own signed app identifier, never the shared group used by the Host.
 public enum AgentKeychain {
     public static let accessGroup: String? = {
