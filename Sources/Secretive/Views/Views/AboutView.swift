@@ -15,21 +15,20 @@ struct AboutViewContent: View {
     var body: some View {
         VStack(spacing: 10) {
             HStack {
-                Image(nsImage: NSApplication.shared.applicationIconImage)
+                Image(nsImage: NSApplication.shared.applicationIconImage).resizable().frame(width: 110, height: 110)
                 VStack(alignment: .leading) {
-                    Text(verbatim: "Secretive")
+                    Text(verbatim: "KCSSH")
                         .font(.system(.largeTitle, weight: .bold))
-                    Text("**\(Bundle.main.versionNumber)** (\(Bundle.main.buildNumber))")
+                    Text("**\(Bundle.hostApp.versionNumber)** (\(Bundle.hostApp.buildNumber))")
                         .fixedSize(horizontal: true, vertical: false)
                     HStack {
                         Button(.aboutViewOnGithubButton) {
-                            openURL(URL(string: "https://github.com/maxgoedjen/secretive")!)
+                            openURL(URL(string: "https://github.com/enefry/KCSSHAgent")!)
                         }
                             .normalButton()
-                        Button(.aboutBuildLogButton) {
-                            openURL(Bundle.main.buildLog)
+                        if let log = Bundle.hostApp.buildLog {
+                            Button(.aboutBuildLogButton) { openURL(log) }.normalButton()
                         }
-                        .normalButton()
                     }
                 }
             }
@@ -43,10 +42,23 @@ struct AboutViewContent: View {
 
 }
 
-private extension Bundle {
+extension Bundle {
 
-    var buildLog: URL {
-        URL(string: infoDictionary!["GitHubBuildLog"] as! String)!
+    static var kcHostURL: URL? {
+        let bundle = Bundle.main.bundleURL.standardizedFileURL
+        let parent = bundle.deletingLastPathComponent()
+        guard parent.pathComponents.suffix(3) == ["Contents", "Library", "LoginItems"] else { return nil }
+        let host = parent.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        guard host.pathExtension == "app" else { return nil }
+        return host
+    }
+
+    static var hostApp: Bundle { kcHostURL.flatMap(Bundle.init(url:)) ?? .main }
+
+    var buildLog: URL? {
+        guard let raw = infoDictionary?["GitHubBuildLog"] as? String,
+              let url = URL(string: raw), url.scheme == "https", url.host == "github.com" else { return nil }
+        return url
     }
 
     var versionNumber: String {

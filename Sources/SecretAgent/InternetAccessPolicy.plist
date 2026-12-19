@@ -3,11 +3,11 @@
 <plist version="1.0">
 <dict>
 	<key>ApplicationDescription</key>
-	<string>Secretive is an app for storing and managing SSH keys in the Secure Enclave. SecretAgent is a helper process that runs in the background to sign requests, so that you don&apos;t always have to keep the main Secretive app open.</string>
+	<string>KCSSH Agent runs in the background to approve and sign SSH requests for KCSSH.</string>
 	<key>DeveloperName</key>
 	<string>Max Goedjen</string>
 	<key>Website</key>
-	<string>https://github.com/maxgoedjen/secretive</string>
+	<string>https://github.com/enefry/KCSSHAgent</string>
 	<key>Connections</key>
 	<array/>
 	<key>Services</key>

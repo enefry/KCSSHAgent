@@ -1,146 +1,59 @@
 import SwiftUI
+import Common
 
 struct AgentStatusView: View {
-
-    @Environment(\.agentLaunchController) private var agentLaunchController: any AgentLaunchControllerProtocol
-
-    var body: some View {
-        if agentLaunchController.running {
-            AgentRunningView()
-        } else {
-            AgentNotRunningView()
-        }
-    }
-}
-struct AgentRunningView: View {
-
-    @Environment(\.agentLaunchController) private var agentLaunchController: any AgentLaunchControllerProtocol
-    @AppStorage("explicitlyDisabled") var explicitlyDisabled = false
+    let runtime: Runtime
+    @State private var error: String?
 
     var body: some View {
-        Form {
-            Section {
-                if let process = agentLaunchController.process {
-                    ConfigurationItemView(
-                        title: .agentDetailsLocationTitle,
-                        value: process.bundleURL!.path(),
-                        action: .revealInFinder(process.bundleURL!.path()),
-                    )
-                    ConfigurationItemView(
-                        title: .agentDetailsSocketPathTitle,
-                        value: URL.socketPath,
-                        action: .copy(URL.socketPath),
-                    )
-                    ConfigurationItemView(
-                        title: .agentDetailsVersionTitle,
-                        value: Bundle(url: process.bundleURL!)!.infoDictionary!["CFBundleShortVersionString"] as! String
-                    )
-                    if let launchDate = process.launchDate {
-                        ConfigurationItemView(
-                            title: .agentDetailsRunningSinceTitle,
-                            value: launchDate.formatted()
-                        )
-                    }
+        Section("KCSSH Agent") {
+            DisclosureGroup(runtime.startupError ?? "正在运行") {
+                if let date = NSRunningApplication.current.launchDate {
+                    LabeledContent("启动时间", value: date.formatted())
                 }
-            } header: {
-                Text(.agentRunningNoticeDetailTitle)
-                    .font(.headline)
-                    .padding(.top)
-            } footer: {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(.agentRunningNoticeDetailDescription)
-                    HStack {
-                        Spacer()
-                        Menu(.agentDetailsRestartAgentButton) {
-                            Button(.agentDetailsDisableAgentButton) {
-                                Task {
-                                    explicitlyDisabled = true
-                                    try? await agentLaunchController
-                                        .uninstall()
-                                }
-                            }
-                        } primaryAction: {
-                            Task {
-                                try? await agentLaunchController.forceLaunch()
-                            }
-                        }
-                    }
-                }
-                .padding(.vertical)
+                ConfigurationItemView(title: .agentDetailsSocketPathTitle, value: URL.socketPath,
+                                      action: .copy(URL.socketPath))
+                ConfigurationItemView(title: .agentDetailsLocationTitle, value: Bundle.main.bundlePath,
+                                      action: .revealInFinder(Bundle.main.bundlePath))
             }
-
-        }
-        .formStyle(.grouped)
-        .frame(width: 400)
-    }
-
-}
-
-struct AgentNotRunningView: View {
-
-    @Environment(\.agentLaunchController) private var agentLaunchController
-    @State var triedRestart = false
-    @State var loading = false
-    @AppStorage("explicitlyDisabled") var explicitlyDisabled = false
-
-    var body: some View {
-        Form {
-            Section {
-            } header: {
-                Text(.agentNotRunningNoticeTitle)
-                    .font(.headline)
-                    .padding(.top)
-            } footer: {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(.agentNotRunningNoticeDetailDescription)
-                    HStack {
-                        if !triedRestart {
-                            Spacer()
-                            Button {
-                                explicitlyDisabled = false
-                                guard !loading else { return }
-                                loading = true
-                                Task {
-                                    try? await agentLaunchController.forceLaunch()
-                                    loading = false
-
-                                    if !agentLaunchController.running {
-                                        triedRestart = true
-                                    }
-                                }
-                            } label: {
-                                if !loading {
-                                    Text(.agentDetailsStartAgentButton)
-                                } else {
-                                    HStack {
-                                        Text(.agentDetailsStartAgentButtonStarting)
-                                        ProgressView()
-                                            .controlSize(.mini)
-                                    }
-                                }
-                            }
-                            .primaryButton()
-                        } else {
-                            Text(.agentDetailsCouldNotStartError)
-                                .bold()
-                                .foregroundStyle(.red)
-                        }
-                    }
-                }
-                .padding(.bottom)
+            #if !DEBUG
+            if !ApplicationDirectoryController().isInApplicationsDirectory {
+                Text(.appNotInApplicationsNoticeDetailDescription).foregroundStyle(.orange)
             }
+            #endif
+            HStack {
+                if let host = Bundle.kcHostURL {
+                    Button("管理登录项…") { Task { await showLoginConfirmation(host) } }
+                } else {
+                    Text("请从 KCSSH 主程序启动以管理登录项。").foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("关于 KCSSH") { runtime.navigation.page = .about }
+            }
+            if let error { Text(error).foregroundStyle(.red) }
         }
-        .formStyle(.grouped)
-        .frame(width: 400)
     }
 
+    private func showLoginConfirmation(_ host: URL) async {
+        error = nil
+        do {
+            let running = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.hostBundleID)
+                .first { $0.bundleURL?.standardizedFileURL.path == host.path }
+            if running == nil {
+                let config = NSWorkspace.OpenConfiguration()
+                config.activates = false
+                let launcher = try await NSWorkspace.shared.openApplication(at: host, configuration: config)
+                for _ in 0..<60 where !launcher.isFinishedLaunching && !launcher.isTerminated {
+                    try await Task.sleep(for: .milliseconds(50))
+                }
+                guard launcher.isFinishedLaunching, !launcher.isTerminated else {
+                    error = "无法打开登录项设置，请重新打开 KCSSH 后重试。"
+                    return
+                }
+            }
+            DistributedNotificationCenter.default().postNotificationName(
+                .init(Bundle.hostBundleID + ".showLoginItemConfirmation"),
+                object: nil, userInfo: nil, deliverImmediately: true)
+        } catch { self.error = error.localizedDescription }
+    }
 }
-
-//#Preview {
-//    AgentStatusView()
-//        .environment(\.agentLaunchController, PreviewAgentLaunchController(running: false))
-//}
-//#Preview {
-//    AgentStatusView()
-//        .environment(\.agentLaunchController, PreviewAgentLaunchController(running: true, process: .current))
-//}

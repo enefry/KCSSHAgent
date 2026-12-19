@@ -1,21 +1,10 @@
 import Foundation
 
 struct ApplicationDirectoryController {
-}
-
-extension ApplicationDirectoryController {
-
     var isInApplicationsDirectory: Bool {
-        let bundlePath = Bundle.main.bundlePath
-        for directory in NSSearchPathForDirectoriesInDomains(.allApplicationsDirectory, .allDomainsMask, true) {
-            if bundlePath.hasPrefix(directory) {
-                return true
-            }
+        let bundlePath = Bundle.main.bundleURL.standardizedFileURL.pathComponents
+        return FileManager.default.urls(for: .allApplicationsDirectory, in: .allDomainsMask).contains {
+            bundlePath.starts(with: $0.standardizedFileURL.pathComponents)
         }
-        if bundlePath.contains("/Library/Developer/Xcode") {
-            return true
-        }
-        return false
     }
-
 }

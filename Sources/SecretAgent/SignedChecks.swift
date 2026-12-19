@@ -30,6 +30,16 @@ import SSHProtocolKit
         }
         let id = UUID(), peerID = UUID()
         let memory = CommandLine.arguments[3] == "memory"
+        let interactive = ProcessInfo.processInfo.environment["KCSSH_TEST_TOUCH_ID"] == "1"
+        if interactive {
+            let probe = LAContext()
+            guard !memory, SecureEnclave.isAvailable,
+                  unsafe probe.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil),
+                  probe.biometryType == .touchID else {
+                emit("FAIL Touch ID unavailable or storage is not Keychain")
+                exit(EXIT_FAILURE)
+            }
+        }
         emit(memory ? "TRACE storage=in-memory" : "TRACE storage=Keychain")
         let files: any PolicyStorage = memory ? PolicyMemory() : PolicyFiles(verificationID: id)
         let storage: any VaultStorage = memory ? EphemeralStorage() : SystemVaultStorage(verificationID: id)
@@ -39,7 +49,7 @@ import SSHProtocolKit
         }
         var failed = false
         do {
-            try await check(storage, peerStorage, files, sockets, host)
+            try await check(storage, peerStorage, files, sockets, host, interactive: interactive)
             if !memory { try checkKeychainAttributes(id, peerID, removed: false) }
         } catch {
             if let failure = error as? PolicyFailure { emit("FAIL \(failure)") }
@@ -122,7 +132,7 @@ import SSHProtocolKit
     }
 
     static func check(_ storage: any VaultStorage, _ peerStorage: any VaultStorage, _ files: any PolicyStorage,
-                      _ sockets: [URL], _ host: Data) async throws {
+                      _ sockets: [URL], _ host: Data, interactive: Bool) async throws {
         guard AgentKeychain.accessGroup != nil else { throw VaultError.signing }
         let parser = try await XPCAgentInputParser()
         guard case .requestIdentities = try await parser.parse(data: Data([0, 0, 0, 1, 11])) else {
@@ -162,9 +172,20 @@ import SSHProtocolKit
         list.add(store: vault)
         vault.requestPassword = { _ in password }
         defer { vault.lock() }
-        try await receiveFixtures(sockets[0], key, vault, list, files, updated)
+        try await receiveFixtures(sockets[0], key, vault, list, files, updated,
+                                  enrollmentPassword: interactive ? password : nil)
+        if interactive {
+            guard vault.snapshot.mode == .currentBiometrics, try storage.list(.device).count == 1 else {
+                throw Failure.unexpected
+            }
+            try await vault.perform(.forget)
+            guard vault.snapshot.mode == .password, try storage.list(.device).isEmpty else {
+                throw Failure.unexpected
+            }
+            emit("PASS temporary Secure Enclave enrollment removed, using test password again")
+        }
         if storage is EphemeralStorage {
-            try await renderWindows(vault, key, files)
+            try await renderWindows(vault, key)
         }
         try await receiveFixtures(sockets[1], key, vault, list, files, rules.load().0, host: host)
         let backupPassword = UUID().uuidString
@@ -191,19 +212,98 @@ import SSHProtocolKit
     }
 
     /// Only test data is injected. Do not install a login item, start Runtime or show any windows.
-    static func renderWindows(_ vault: VaultStore, _ key: VaultSecret, _ files: any PolicyStorage) async throws {
+    static func renderWindows(_ vault: VaultStore, _ key: VaultSecret) async throws {
         _ = NSApplication.shared.setActivationPolicy(.prohibited)
-        let runtime = Runtime(vault: vault, handler: AuthenticationHandler(settingsStore: .init(), policyStorage: files),
+        var origin = SigningRequestProvenance(root: .init(
+            pid: 2, processName: "ssh-keygen", appName: nil, iconURL: nil, path: "/usr/bin/ssh-keygen",
+            validSignature: true, parentPID: 1, signingIdentity: "apple:ssh-keygen"))
+        origin.chain.append(.init(pid: 1, processName: "Terminal", appName: "Terminal", iconURL: nil,
+                                  path: "/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal",
+                                  validSignature: true, parentPID: nil, signingIdentity: "apple:com.apple.Terminal"))
+        let target = SigningRequestTarget.signature(.init(namespace: "git", hashAlgorithm: "sha512", hash: Data()))
+        var rule = AuthorizationRule(.init(secret: AnySecret(key), provenance: origin, target: target))
+        rule.minutes = 15
+        let runtime = Runtime(vault: vault, handler: AuthenticationHandler(settingsStore: .init(), testing: [rule]),
                               certificates: CertificateStore(testCertificates: []))
-        let rect = NSRect(x: 0, y: 0, width: 870, height: 600)
-        for tab in 0...2 {
+        // A newly initialized library has no keys and no local authorization policy yet.
+        let empty = Runtime(vault: VaultStore(storage: EphemeralStorage()),
+                            handler: AuthenticationHandler(settingsStore: .init(), policyStorage: PolicyMemory()),
+                            certificates: CertificateStore(testCertificates: []))
+        try await empty.vault.perform(.initialize(UUID().uuidString))
+        guard empty.handler.policyUnavailable, empty.vault.snapshot.hasHeader,
+              empty.vault.snapshot.entries.isEmpty else { throw Failure.unexpected }
+        let navigation = runtime.navigation
+        let pages: [WorkspacePage] = [.key(key.id), .authorization, .settings, .activity, .integrations,
+                                      .hardware, .key(key.id), .authorization, .key(key.id), .about, .library,
+                                      .library, .library]
+        guard let entry = vault.snapshot.entries.first else {
+            throw Failure.unexpected
+        }
+        navigation.reconcile(vault.snapshot.entries)
+        guard navigation.page == .key(key.id) else { throw Failure.unexpected }
+        navigation.create(in: vault)
+        guard case .vault(.create) = navigation.editor, !runtime.canNavigate else { throw Failure.unexpected }
+        let editorID = navigation.editID
+        for lock in [false, true] {
+            let pending = Task { try await runtime.prompt.ask(reason: "临时签名请求") {} }
+            for _ in 0..<100 where !runtime.reviewing { try await Task.sleep(for: .milliseconds(5)) }
+            guard runtime.reviewing, !runtime.canNavigate else { throw Failure.unexpected }
+            if lock { runtime.lock() } else { runtime.prompt.finish(nil) }
+            guard case .failure(let error) = await pending.result, error is CancellationError, !runtime.reviewing else {
+                throw Failure.unexpected
+            }
+            if lock {
+                guard navigation.editor == nil, navigation.editID != editorID else { throw Failure.unexpected }
+            } else {
+                guard case .vault(.create) = navigation.editor, navigation.editID == editorID else { throw Failure.unexpected }
+            }
+        }
+        navigation.finishEdit(editorID, message: "过期", created: "stale")
+        guard navigation.status == nil, navigation.page == .key(key.id) else { throw Failure.unexpected }
+        emit("PASS review cancellation preserves editor, lock cancels prompt and discards editor")
+        navigation.page = .settings
+        navigation.search = "other"
+        navigation.create(in: vault)
+        let creationID = navigation.editID
+        navigation.invalidateVaultEditor()
+        navigation.finishEdit(creationID, message: "完成", created: key.id)
+        guard navigation.page == .key(key.id), navigation.search.isEmpty,
+              navigation.editor == nil, navigation.status == "完成" else { throw Failure.unexpected }
+        emit("PASS completed creation selects the new key, stale completion ignored after lock")
+        navigation.reset()
+        guard navigation.page == .library, runtime.canNavigate else { throw Failure.unexpected }
+        var snapshots = Set<Data>()
+        for (tab, page) in pages.enumerated() {
+            let scenario = tab >= 11 ? empty : runtime
+            let navigation = scenario.navigation
+            navigation.page = page
+            switch tab {
+            case 6: navigation.editor = .vault(.create)
+            case 7: navigation.editor = .rule(rule)
+            case 8: navigation.editor = .vault(.edit(entry))
+            default: navigation.editor = nil
+            }
+            var prompt: Task<String, any Error>?
+            if tab == 10 {
+                prompt = Task { try await runtime.prompt.ask(reason: "Terminal · 开发服务器 · Git 签名") {} }
+                for _ in 0..<100 where !runtime.reviewing { try await Task.sleep(for: .milliseconds(5)) }
+                guard runtime.reviewing else { throw Failure.unexpected }
+            }
+            defer { prompt?.cancel() }
+            let rect = switch tab {
+            case 8, 12: NSRect(x: 0, y: 0, width: 820, height: 540)
+            case 10: NSRect(x: 0, y: 0, width: 600, height: 390)
+            default: NSRect(x: 0, y: 0, width: 1000, height: 690)
+            }
             let window = NSWindow(contentRect: rect, styleMask: [.titled], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
-            window.appearance = NSAppearance(named: .aqua)
+            window.appearance = NSAppearance(named: tab == 8 ? .darkAqua : .aqua)
             defer { window.close() }
-            let view = NSHostingView(rootView: VaultWindow(runtime: runtime, selection: key.id, tab: tab))
+            let controller = NSHostingController(rootView: VaultWindow(runtime: scenario))
+            window.contentViewController = controller
+            let view = controller.view
             view.wantsLayer = true
-            window.contentView = view
+            window.setContentSize(rect.size)
             view.frame = rect
             try await Task.sleep(for: .milliseconds(150))
             view.layoutSubtreeIfNeeded()
@@ -217,10 +317,24 @@ import SSHProtocolKit
                 context.scaleBy(x: 1, y: -1)
             }
             layer.render(in: context)
+            if scenario === empty {
+                // The orange notice must span the top of the detail pane. Sample
+                // its padding, away from the label and button, in the light fixture.
+                let inset = Int(8 * CGFloat(image.pixelsHigh) / rect.height)
+                guard let color = image.colorAt(x: image.pixelsWide - inset, y: inset)?.usingColorSpace(.sRGB),
+                      color.redComponent > color.blueComponent + 0.02 else {
+                    emit("FAIL misplaced authorization notice at \(rect.size)")
+                    throw Failure.unexpected
+                }
+            }
             guard let png = image.representation(using: .png, properties: [:]), png.count > 5000 else { throw Failure.unexpected }
+            guard navigation.page == page, snapshots.insert(Data(SHA256.hash(data: png))).inserted else {
+                emit("FAIL unchanged workspace page \(tab)")
+                throw Failure.unexpected
+            }
             emit("VIEW\t\(tab)\t\(png.base64EncodedString())")
         }
-        emit("PASS off-screen vault, authorization and device settings views")
+        emit("PASS single workspace navigation, \(pages.count) off-screen views including empty library at two sizes")
     }
 
     // Mirror only the synchronizable records into a separate, isolated Keychain namespace.
@@ -328,7 +442,7 @@ import SSHProtocolKit
 
     static func receiveFixtures(_ socket: URL, _ key: VaultSecret, _ vault: VaultStore,
                                 _ stores: SecretStoreList, _ files: any PolicyStorage, _ anchor: Data,
-                                host: Data? = nil) async throws {
+                                host: Data? = nil, enrollmentPassword: String? = nil) async throws {
         let controller = try SocketController(path: socket.path)
         let certificates = CertificateStore(testCertificates: [])
         let blob = OpenSSHPublicKeyWriter().data(secret: key)
@@ -336,11 +450,30 @@ import SSHProtocolKit
         let service = Task<Void, any Error> {
             var notices = SigningNotices()
             var notifications = 0
+            var biometricRequests = 0
+            var userCancelled = false
             @MainActor func makeHandler() throws -> AuthenticationHandler {
                 let handler = AuthenticationHandler(settingsStore: .init(), policyStorage: files)
                 guard !handler.policyUnavailable else { throw Failure.unexpected }
                 handler.challenge = { candidate, context, reason in
                     guard let selected = candidate.base as? VaultSecret, selected == key else { throw Failure.unexpected }
+                    if vault.snapshot.mode == .currentBiometrics {
+                        guard enrollmentPassword != nil, biometricRequests < 2 else { throw Failure.unexpected }
+                        biometricRequests += 1
+                        let cancel = biometricRequests == 2
+                        context.localizedCancelTitle = cancel ? "点此取消" : "取消"
+                        context.localizedFallbackTitle = ""
+                        let instruction = cancel ? "请点「点此取消」· KCSSH 测试 3/3 · 验证拒绝签名" :
+                            "KCSSH 测试 2/3 · 请使用触控 ID 为临时密钥签名"
+                        emit(cancel ? "ACTION 3 cancel the test signature" : "ACTION 2 approve the test signature")
+                        do {
+                            return try await context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics,
+                                                                    localizedReason: instruction + "\n" + reason)
+                        } catch let error as LAError where error.code == .userCancel && cancel {
+                            userCancelled = true
+                            throw error
+                        }
+                    }
                     return try await vault.preparePassword(for: key, context: context, reason: reason)
                 }
                 handler.onInvalidate = { vault.invalidate($0) }
@@ -356,7 +489,10 @@ import SSHProtocolKit
             // One default approval, ten processes under the new rule, then a request after revocation.
             var bindings = Set<Data>()
             let event = host == nil ? "READY" : "LOGIN"
-            @MainActor func next() { emit("\(event)\t\(socket.path)\t\(key.openSSH)\t\(key.fingerprint)\t\(peers.count)") }
+            @MainActor func next() {
+                let action = enrollmentPassword != nil && peers.count == 11 ? "DENY" : event
+                emit("\(action)\t\(socket.path)\t\(key.openSSH)\t\(key.fingerprint)\t\(peers.count)")
+            }
             next()
             for await session in controller.sessions {
                 defer { session.close() }
@@ -390,6 +526,16 @@ import SSHProtocolKit
                     let response = await agent.handle(request: request, provenance: session.provenance, hosts: nil,
                                                       connected: session.connected, deliver: session.write)
                     guard case .signRequest = request else { continue }
+                    if enrollmentPassword != nil && peers.count == 11 {
+                        if !userCancelled {
+                            emit("FAIL expected a user cancellation, got SSH response \(response.dropFirst(4).first ?? 0)")
+                        }
+                        guard userCancelled, biometricRequests == 2, response == Data([0, 0, 0, 1, 5]),
+                              handler.grants.isEmpty, handler.uses == 10, handler.confirmations == 2,
+                              notifications == 1 else { throw Failure.unexpected }
+                        emit("PASS user cancellation rejected the signature without a grant or success notice")
+                        return
+                    }
                     guard response.count > 5, response[4] == 14, let peer = session.provenance.chain.first,
                           peer.path == (host == nil ? "/usr/bin/ssh-keygen" : "/usr/bin/ssh"),
                           peer.validSignature, peers.insert(peer.pid).inserted, var rule = handler.activity.first?.rule,
@@ -416,8 +562,17 @@ import SSHProtocolKit
                         if peers.count == 11 {
                             guard handler.confirmations == 1, handler.uses == 10, handler.reuses == 9,
                                   handler.grants[scope]?.uses == 10, notifications == 1 else { throw Failure.unexpected }
-                            emit("PASS 10 distinct processes, 1 password challenge, 9 reuses, 1 notification decision")
+                            if enrollmentPassword != nil {
+                                guard biometricRequests == 1 else { throw Failure.unexpected }
+                                emit("PASS 10 distinct processes, 1 Touch ID challenge, 9 reuses, 1 notification decision")
+                            } else {
+                                emit("PASS 10 distinct processes, 1 password challenge, 9 reuses, 1 notification decision")
+                            }
                             handler.revoke(scope)
+                            if enrollmentPassword != nil {
+                                // Allow time to lift the finger before the explicit denial check.
+                                try await Task.sleep(for: .seconds(3))
+                            }
                         } else if peers.count == 12 {
                             guard handler.confirmations == 2, handler.uses == 11, handler.reuses == 9,
                                   handler.grants[scope]?.uses == 1, notifications == 2 else { throw Failure.unexpected }
@@ -439,11 +594,18 @@ import SSHProtocolKit
                         }
                         if let restriction = rule.scope.restriction {
                             emit("TRACE " + restriction.reason)
+                            guard enrollmentPassword == nil else { throw Failure.unexpected }
                         } else {
                             // Seed only this random test policy. Never register a rule for the running app.
                             rule.minutes = 15
                             rule.notices = .first
                             handler.lock()
+                            if let enrollmentPassword {
+                                emit("ACTION 1 approve Touch ID for temporary Secure Enclave enrollment")
+                                try await vault.perform(.remember(.currentBiometrics, enrollmentPassword))
+                                guard vault.snapshot.mode == .currentBiometrics else { throw Failure.unexpected }
+                                emit("PASS Touch ID enrollment and Secure Enclave unwrap")
+                            }
                             _ = try AuthorizationStore(storage: files).save([rule], replacing: anchor)
                             handler = try makeHandler()
                             guard handler.rules == [rule] else { throw Failure.unexpected }
@@ -457,7 +619,7 @@ import SSHProtocolKit
             throw Failure.timeout
         }
         let timeout = Task {
-            try await Task.sleep(for: .seconds(45))
+            try await Task.sleep(for: .seconds(enrollmentPassword == nil ? 45 : 300))
             service.cancel()
         }
         defer { timeout.cancel(); service.cancel() }

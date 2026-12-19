@@ -3,15 +3,10 @@ import SecretKit
 import SecretAgentKit
 import SmartCardSecretKit
 import Common
-import ApplicationServices
-import SettingsKit
 
 struct PendingRequestsView: View {
 
     private let authenticationHandler: any AuthenticationHandlerProtocol
-    @Environment(\.dismissWindow) var dismiss
-    @Environment(\.settingsStore) var settingsStore
-
     init(authenticationHandler: some AuthenticationHandlerProtocol) {
         self.authenticationHandler = authenticationHandler
     }
@@ -23,7 +18,6 @@ struct PendingRequestsView: View {
                 Spacer()
                 Button("全部取消") {
                     authenticationHandler.cancelPending()
-                    dismiss()
                 }
             }
             ForEach(Array(authenticationHandler.batchableRequests.enumerated()), id: \.offset) { group in
@@ -75,9 +69,6 @@ struct PendingRequestsView: View {
                                 Button(.pendingRequestsReviewBatchButton) {
                                     Task {
                                         try? await authenticationHandler.requestAuthentication(for: Set(group.element))
-                                        if authenticationHandler.batchableRequests.isEmpty {
-                                            dismiss()
-                                        }
                                     }
                                 }
                                 .buttonBorderShape(.capsule)
@@ -93,9 +84,6 @@ struct PendingRequestsView: View {
                             Button(.pendingRequestsReviewSingleButton) {
                                 Task {
                                     try? await authenticationHandler.requestAuthentication(for: [pending.element])
-                                    if authenticationHandler.batchableRequests.isEmpty {
-                                        dismiss()
-                                    }
                                 }
                             }
                             .buttonBorderShape(.capsule)
@@ -107,19 +95,7 @@ struct PendingRequestsView: View {
             }
         }
         .safeAreaPadding(20)
-        .onAppear {
-            guard settingsStore.showDockItemWithPendingRequestsScreen else { return }
-            var process = ProcessSerialNumber(highLongOfPSN: 0, lowLongOfPSN: UInt32(kCurrentProcess))
-            unsafe TransformProcessType(&process, ProcessApplicationTransformState(kProcessTransformToForegroundApplication))
-            NSApplication.shared.dockTile.display()
-            NSApplication.shared.requestUserAttention(.criticalRequest)
-        }
-        .onDisappear {
-            if !authenticationHandler.batchableRequests.isEmpty { authenticationHandler.cancelPending() }
-            guard settingsStore.showDockItemWithPendingRequestsScreen else { return }
-            var process = ProcessSerialNumber(highLongOfPSN: 0, lowLongOfPSN: UInt32(kCurrentProcess))
-            unsafe TransformProcessType(&process, ProcessApplicationTransformState(kProcessTransformToBackgroundApplication))
-        }
+
     }
 
 }

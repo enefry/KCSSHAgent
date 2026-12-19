@@ -4,8 +4,8 @@ set -eu -o pipefail
 umask 077
 root=${0:A:h:h}
 derived=${1:-"$root/.noindex/DerivedData"}
-app="$derived/Build/Products/Debug/SecretAgent.app"
-binary="$app/Contents/MacOS/SecretAgent"
+app="$derived/Build/Products/Debug/KCSSH Agent.app"
+binary="$app/Contents/MacOS/KCSSH Agent"
 if ! LC_ALL=C /usr/bin/grep -qaF -- --signed-checks "$binary" "$binary.debug.dylib" 2>/dev/null; then
     print -u2 'Build the SecretAgent Debug scheme with KCSSH_SIGNED_CHECKS first.'
     exit 1
@@ -77,11 +77,16 @@ function check_burst {
     done
 }
 
-integer checked=0 logins=0 failed=0 cleaned=0
-integer expected=22
+integer checked=0 logins=0 failed=0 cleaned=0 denied=0
+integer expected=22 expected_denied=0
 if [[ "${2:-}" == --expect-restricted ]]; then expected=2; fi
+if [[ "${KCSSH_TEST_TOUCH_ID:-}" == 1 ]]; then
+    [[ "${2:-}" != --expect-restricted && "${KCSSH_TEST_STORAGE:-keychain}" == keychain ]] || exit 1
+    expected=11
+    expected_denied=1
+fi
 "$binary" --signed-checks "$hostkey" "${KCSSH_TEST_STORAGE:-keychain}" | while IFS=$'\t' read -r event sock key fingerprint fixture; do
-    if [[ "$event" == VIEW && "$sock" == [012] ]]; then
+    if [[ "$event" == VIEW && ( "$sock" == [0-9] || "$sock" == 1[0-2] ) ]]; then
         /bin/mkdir -p "$root/.noindex/artifacts/mac-ui"
         print -rn -- "$key" | /usr/bin/base64 -D > "$root/.noindex/artifacts/mac-ui/view-$sock.png"
     elif [[ "$event" == BURST ]]; then
@@ -98,6 +103,13 @@ if [[ "${2:-}" == --expect-restricted ]]; then expected=2; fi
             print -u2 'FAIL system ssh login'
             failed=1
         fi
+    elif [[ "$event" == DENY && "$expected_denied" == 1 ]]; then
+        if check_fixture "$sock" "$key" "$fingerprint" "$fixture" || [[ -s "$work/fixture.sig" ]]; then
+            print -u2 'FAIL signature received when cancellation was expected'
+            failed=1
+        else
+            (( ++denied ))
+        fi
     elif [[ "$event" == READY ]]; then
         if check_fixture "$sock" "$key" "$fingerprint" "$fixture"; then
             (( ++checked ))
@@ -110,7 +122,7 @@ if [[ "${2:-}" == --expect-restricted ]]; then expected=2; fi
         if [[ "$event" == 'PASS temporary items removed' ]]; then cleaned=1; fi
     fi
 done
-if (( checked != expected || logins != 6 || failed || !cleaned )); then
+if (( checked != expected || denied != expected_denied || logins != 6 || failed || !cleaned )); then
     print -u2 "Expected $expected verified signatures and successful cleanup, got $checked signatures and $logins of 6 logins."
     exit 1
 fi

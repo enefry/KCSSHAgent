@@ -2,51 +2,21 @@ import SwiftUI
 import SecretKit
 
 struct SecretListItemView: View {
-    
-    @State var store: AnySecretStore
-    var secret: AnySecret
-    
-    @State var isDeleting: Bool = false
-    @State var isRenaming: Bool = false
-    
-    var deletedSecret: (AnySecret) -> Void
-    var renamedSecret: (AnySecret) -> Void
-    
+    let store: AnySecretStoreModifiable
+    let secret: AnySecret
+    let navigation: WorkspaceNavigation
+    @State private var deleting = false
+
     var body: some View {
-        NavigationLink(value: secret) {
+        HStack {
             if secret.authenticationRequirement.required {
-                HStack {
-                    Text(secret.name)
-                    Spacer()
-                    Image(systemName: "lock")
-                }
-            } else {
-                Text(secret.name)
+                Label("使用时需要认证", systemImage: "lock").foregroundStyle(.secondary)
             }
+            Spacer()
+            Button(.secretListEditButton) { navigation.editor = .hardware(.rename(store, secret)) }
+            Button(.secretListDeleteButton, role: .destructive) { deleting = true }
         }
-        .sheet(isPresented: $isRenaming, onDismiss: {
-            renamedSecret(secret)
-        }, content: {
-            if let modifiable = store as? AnySecretStoreModifiable {
-                EditSecretView(store: modifiable, secret: secret)
-            }
-        })
-        .showingDeleteConfirmation(isPresented: $isDeleting, secret, store as? AnySecretStoreModifiable) { deleted in
-            if deleted {
-                deletedSecret(secret)
-            }
-        }
-        .contextMenu {
-            if store is AnySecretStoreModifiable {
-                Button(action: { isRenaming = true }) {
-                    Image(systemName: "pencil")
-                    Text(.secretListEditButton)
-                }
-                Button(action: { isDeleting = true }) {
-                    Image(systemName: "trash")
-                    Text(.secretListDeleteButton)
-                }
-            }
-        }
+        .padding(.horizontal, 24)
+        .showingDeleteConfirmation(isPresented: $deleting, secret, store) { _ in }
     }
 }

@@ -10,9 +10,10 @@ struct EditSecretView<StoreType: SecretStoreModifiable>: View {
     @State private var publicKeyAttribution: String
     @State var errorText: String?
 
-    @Environment(\.dismiss) var dismiss
+    let dismiss: () -> Void
 
-    init(store: StoreType, secret: StoreType.SecretType) {
+    init(store: StoreType, secret: StoreType.SecretType, dismiss: @escaping () -> Void) {
+        self.dismiss = dismiss
         self.store = store
         self.secret = secret
         name = secret.name

@@ -16,36 +16,55 @@ import LocalAuthentication
 struct SecretAgent: App {
     @State private var runtime = Runtime()
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismissWindow) private var dismissWindow
 
     var body: some Scene {
         MenuBarExtra {
-            Button("密钥库与应用授权…") { runtime.showVault() }
-            Button("立即锁定") { runtime.handler.lock() }
+            Button("打开 KCSSH") { runtime.showVault() }
+            Button("立即锁定") { runtime.lock() }
             Divider()
             ForEach(Array(runtime.handler.grants.values)) { grant in
                 Button("撤销 \(grant.rule.app) · \(grant.rule.key)") { runtime.handler.revoke(grant.rule.scope) }
             }
             Text(runtime.handler.policyUnavailable ? "请先设置本机授权" : "\(runtime.handler.grants.count) 项当前授权")
+            Divider()
+            Button("退出 KCSSH 与 Agent") { runtime.quit() }
         } label: {
-            Image(systemName: "key.fill")
-                .accessibilityLabel("KCSSHAgent")
+            Image("MenuShield")
+                .renderingMode(.template)
+                .accessibilityLabel("KCSSH")
                 .task { runtime.start(openWindow) }
         }
-        Window("KCSSHAgent", id: "vault") {
+        Window("KCSSH", id: "vault") {
             VaultWindow(runtime: runtime)
+                .onDisappear { runtime.workspaceClosed() }
         }
-        .defaultSize(width: 870, height: 600)
+        .defaultSize(width: 1000, height: 690)
         .defaultLaunchBehavior(.suppressed)
-        Window("批准 SSH 签名", id: "password") {
-            PasswordPanel(prompt: runtime.prompt)
+        .restorationBehavior(.disabled)
+        .commands {
+            CommandGroup(replacing: .newItem) {
+                Button(runtime.creationTitle) { runtime.createKey() }
+                    .keyboardShortcut("n")
+                    .disabled(!runtime.canCreateKey)
+            }
+            CommandGroup(replacing: .appInfo) {
+                Button(.aboutMenuBarTitle) { runtime.showVault(.about) }.disabled(!runtime.canNavigate)
+            }
+            CommandGroup(replacing: .appSettings) {
+                Button("本机设置…") { runtime.showVault(.settings) }
+                    .keyboardShortcut(",").disabled(!runtime.canNavigate)
+                Button("连接配置") { runtime.showVault(.integrations) }.disabled(!runtime.canNavigate)
+            }
+            CommandGroup(replacing: .help) {
+                Link("KCSSH 使用帮助", destination: URL(string: "https://github.com/enefry/KCSSHAgent#readme")!)
+            }
+            CommandGroup(replacing: .appTermination) {
+                Button("关闭 KCSSH，保留 Agent") { dismissWindow(id: "vault") }.keyboardShortcut("q")
+                Button("退出 KCSSH 与 Agent") { runtime.quit() }
+            }
+            SidebarCommands()
         }
-        .defaultLaunchBehavior(.suppressed)
-        .windowResizability(.contentSize)
-        Window("待确认的 SSH 请求", id: "pending") {
-            PendingRequestsView(authenticationHandler: runtime.handler)
-                .frame(minWidth: 540, idealWidth: 640, minHeight: 300, idealHeight: 480)
-        }
-        .defaultLaunchBehavior(.suppressed)
     }
 }
 
@@ -56,11 +75,19 @@ extension EnvironmentValues {
 
 /// All management is local to this login item. A host activation carries no commands or secrets.
 @MainActor @Observable final class Runtime {
+    let navigation = WorkspaceNavigation()
+    private(set) var reviewingBatch = false
+    private(set) var managementVisible = false
+    var reviewing: Bool { prompt.reason != nil || (reviewingBatch && !handler.batchableRequests.isEmpty) }
+    var canNavigate: Bool { !reviewing && navigation.editor == nil }
     let vault: VaultStore
     let handler: AuthenticationHandler
     let prompt = PasswordPrompt()
     let notifier = Notifier()
     let stores = SecretStoreList()
+    var hardwareStores: [AnySecretStore] {
+        stores.stores.filter { $0.id != vault.id && $0.isAvailable }
+    }
     let certificates: CertificateStore
     let publicFiles = PublicKeyFileStoreController(publicKeysURL: .publicKeyDirectory, certificatesURL: .certificatesDirectory)
     private var socket: SocketController?
@@ -75,13 +102,73 @@ extension EnvironmentValues {
         self.vault = vault
         self.handler = handler
         self.certificates = certificates
+        handler.onLock = { [weak self] in
+            self?.vault.lock()
+            self?.navigation.invalidateVaultEditor()
+            self?.prompt.finish(nil)
+            self?.notifier.lock()
+        }
     }
 
-    func showVault() {
+    var creationTitle: String {
+        if navigation.page == .hardware { return "新建本机密钥" }
+        if !vault.snapshot.hasHeader && vault.lastError == nil { return "设置密钥库" }
+        return "新建密钥"
+    }
+
+    var canCreateKey: Bool {
+        guard canNavigate else { return false }
+        if navigation.page == .hardware { return stores.modifiableStore?.isAvailable == true }
+        return vault.lastError == nil
+    }
+
+    func createKey() {
+        guard canCreateKey else { return }
+        if navigation.page == .hardware, let store = stores.modifiableStore {
+            navigation.editor = .hardware(.create(store))
+        } else {
+            navigation.create(in: vault)
+        }
+    }
+
+    func showVault(_ page: WorkspacePage? = nil) {
         if suspended { resume() }
         guard sessionActive else { return }
+        if let page, canNavigate { navigation.page = page }
+        managementVisible = true
+        presentWorkspace()
+    }
+
+    private func presentWorkspace() {
+        guard sessionActive else { return }
+        if managementVisible || EnvironmentValues._settingsStore.showDockItemWithPendingRequestsScreen {
+            NSApp.setActivationPolicy(.regular)
+        }
         open?(id: "vault")
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func finishReview() {
+        if handler.batchableRequests.isEmpty { reviewingBatch = false }
+    }
+
+    func workspaceClosed() {
+        navigation.reset()
+        if reviewingBatch && !handler.batchableRequests.isEmpty { handler.cancelPending() }
+        reviewingBatch = false
+        prompt.finish(nil)
+        managementVisible = false
+        NSApp.setActivationPolicy(.accessory)
+    }
+
+    func lock() {
+        navigation.abandonEdit()
+        handler.lock()
+    }
+
+    func quit() {
+        lock()
+        NSApp.terminate(nil)
     }
 
     private var consoleActive: Bool {
@@ -101,16 +188,11 @@ extension EnvironmentValues {
         stores.add(store: SmartCard.Store())
         handler.sessionActive = { [weak self] in self?.sessionActive == true }
         handler.onInvalidate = { [weak vault] in vault?.invalidate($0) }
-        handler.onLock = { [weak self] in
-            self?.vault.lock()
-            self?.prompt.finish(nil)
-            self?.notifier.lock()
-        }
         handler.onSuccess = { [weak notifier] rule, reused in notifier?.notify(rule, reused: reused) }
         vault.onInvalidated = { [weak handler] in handler?.lock() }
         vault.requestPassword = { [weak self] reason in
             guard let self else { throw CancellationError() }
-            return try await prompt.ask(reason: reason, open: open)
+            return try await prompt.ask(reason: reason) { [weak self] in self?.presentWorkspace() }
         }
         handler.challenge = { [weak vault] secret, context, reason in
             guard let key = secret.base as? VaultSecret, let vault else { return nil }
@@ -121,9 +203,13 @@ extension EnvironmentValues {
             case .userPresence: return nil
             }
         }
-        handler.setPendingRequestHandler {
-            open(id: "pending")
-            NSApp.activate(ignoringOtherApps: true)
+        handler.setPendingRequestHandler { [weak self] in
+            guard let self, self.sessionActive else { throw CancellationError() }
+            self.reviewingBatch = true
+            self.presentWorkspace()
+            if EnvironmentValues._settingsStore.showDockItemWithPendingRequestsScreen {
+                NSApp.requestUserAttention(.criticalRequest)
+            }
         }
         observeSession()
         Task { await notifier.refreshPermission() }
@@ -140,6 +226,9 @@ extension EnvironmentValues {
         Task {
             await refresh()
             try? publicFiles.generateCertificates(for: certificates.certificates, clear: true)
+            DistributedNotificationCenter.default().postNotificationName(
+                .init(Bundle.agentBundleID + ".workspaceReady"),
+                object: String(ProcessInfo.processInfo.processIdentifier), userInfo: nil, deliverImmediately: true)
             if CommandLine.arguments.contains("--show-vault") { showVault() }
             do {
                 let controller = try SocketController(path: URL.socketPath)
@@ -202,7 +291,7 @@ extension EnvironmentValues {
 
     private func suspend() {
         suspended = true
-        handler.lock()
+        lock()
     }
 
     private func resume() {
@@ -249,7 +338,7 @@ extension EnvironmentValues {
     private var continuation: CheckedContinuation<String, any Error>?
     private(set) var id = UUID()
 
-    func ask(reason: String, open: OpenWindowAction) async throws -> String {
+    func ask(reason: String, present: () -> Void) async throws -> String {
         // Independent scopes wait their turn for the password window, without sharing approvals.
         while continuation != nil { try await Task.sleep(for: .milliseconds(100)) }
         try Task.checkCancellation()
@@ -260,8 +349,7 @@ extension EnvironmentValues {
             return try await withCheckedThrowingContinuation { continuation in
                 self.continuation = continuation
                 self.reason = reason
-                open(id: "password")
-                NSApp.activate(ignoringOtherApps: true)
+                present()
             }
         } onCancel: {
             Task { @MainActor in if ticket == self.id { self.finish(nil) } }
@@ -277,16 +365,16 @@ extension EnvironmentValues {
     }
 }
 
-private struct PasswordPanel: View {
+struct PasswordPanel: View {
     let prompt: PasswordPrompt
     @State private var password = ""
-    @Environment(\.dismiss) private var dismiss
+    @FocusState private var focused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Label("确认本次 SSH 签名", systemImage: "signature").font(.title2)
             Text(prompt.reason ?? "").fixedSize(horizontal: false, vertical: true)
-            SecureField("密钥库主密码", text: $password)
+            SecureField("密钥库主密码", text: $password).focused($focused).textFieldStyle(.roundedBorder)
             HStack {
                 Spacer()
                 Button("取消") { prompt.finish(nil) }.keyboardShortcut(.cancelAction)
@@ -294,10 +382,7 @@ private struct PasswordPanel: View {
             }
         }
         .padding(24).frame(width: 460)
-        .onChange(of: prompt.reason) { _, reason in
-            password = ""
-            if reason == nil { dismiss() }
-        }
-        .onDisappear { password = ""; prompt.finish(nil) }
+        .onAppear { focused = true }
+        .onDisappear { password = "" }
     }
 }

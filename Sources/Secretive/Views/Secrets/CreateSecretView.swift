@@ -1,10 +1,9 @@
 import SwiftUI
 import SecretKit
 
-struct CreateSecretView<StoreType: SecretStoreModifiable>: View {
+struct CreateSecretView: View {
 
-    @State var store: StoreType
-    @Environment(\.dismiss) private var dismiss
+    let store: AnySecretStoreModifiable
     var createdSecret: (AnySecret?) -> Void
 
     @State private var name = ""
@@ -13,6 +12,7 @@ struct CreateSecretView<StoreType: SecretStoreModifiable>: View {
     @State private var keyType: KeyType?
     @State var advanced = false
     @State var errorText: String?
+    @State private var saving = false
 
     private var authenticationOptions: [AuthenticationRequirement] {
         if advanced || authenticationRequirement == .biometryCurrent {
@@ -133,15 +133,17 @@ struct CreateSecretView<StoreType: SecretStoreModifiable>: View {
                     .toggleStyle(.button)
                 Spacer()
                 Button(.createSecretCancelButton, role: .cancel) {
-                    dismiss()
+                    createdSecret(nil)
                 }
+                .keyboardShortcut(.cancelAction)
                 Button(.createSecretCreateButton, action: save)
                     .keyboardShortcut(.return)
                     .primaryButton()
-                    .disabled(name.isEmpty)
+                    .disabled(name.isEmpty || keyType == nil)
             }
             .padding()
         }
+        .disabled(saving)
         .onAppear {
             keyType = store.supportedKeyTypes.available.first
         }
@@ -149,19 +151,21 @@ struct CreateSecretView<StoreType: SecretStoreModifiable>: View {
     }
 
     func save() {
+        guard let keyType, !saving else { return }
+        saving = true
         let attribution = keyAttribution.isEmpty ? nil : keyAttribution
         Task {
+            defer { saving = false }
             do {
                 let new = try await store.create(
                     name: name,
                     attributes: .init(
-                        keyType: keyType!,
+                        keyType: keyType,
                         authentication: authenticationRequirement,
                         publicKeyAttribution: attribution
                     )
                 )
-                createdSecret(AnySecret(new))
-                dismiss()
+                createdSecret(new)
             } catch {
                 errorText = error.localizedDescription
             }
@@ -169,7 +173,3 @@ struct CreateSecretView<StoreType: SecretStoreModifiable>: View {
     }
 
 }
-
-//#Preview {
-//    CreateSecretView(store: Preview.StoreModifiable()) { _ in }
-//}

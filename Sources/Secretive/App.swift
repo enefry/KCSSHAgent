@@ -1,152 +1,114 @@
-import SwiftUI
-import SecretKit
-import SecureEnclaveSecretKit
-import SmartCardSecretKit
-import Brief
-import CertificateKit
-import SettingsKit
+import AppKit
+import Common
+import ServiceManagement
 
-@main
-struct Secretive: App {
-
-    @Environment(\.agentLaunchController) var agentLaunchController
-    @Environment(\.justUpdatedChecker) var justUpdatedChecker
-
-    @SceneBuilder var body: some Scene {
-        WindowGroup {
-            ContentView()
-                .environment(EnvironmentValues._secretStoreList)
-                .environment(EnvironmentValues._certificateStore)
-                .environment(EnvironmentValues._settingsStore)
-                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-                    Task {
-                        @AppStorage("defaultsHasRunSetup") var hasRunSetup = false
-                        @AppStorage("explicitlyDisabled") var explicitlyDisabled = false
-                        guard hasRunSetup && !explicitlyDisabled else { return }
-                        agentLaunchController.check()
-                        guard !agentLaunchController.developmentBuild else { return }
-                        if justUpdatedChecker.justUpdatedBuild || !agentLaunchController.running {
-                            // Relaunch the agent, since it'll be running from earlier update still
-                            try? await agentLaunchController.forceLaunch()
-                        }
-                    }
-                }
-        }
-        .commands {
-            AppCommands()
-        }
-        WindowGroup(id: String(describing: IntegrationsView.self)) {
-            IntegrationsView()
-        }
-        .windowResizability(.contentMinSize)
-        WindowGroup(id: String(describing: AboutView.self)) {
-            AboutView()
-        }
-        .windowStyle(.hiddenTitleBar)
-        .windowResizability(.contentSize)
-        Settings {
-            SettingsView()
-        }
+/// The host owns login-item registration. The Agent owns the single workspace,
+/// even when opened from Finder. No vault data crosses the launch boundary.
+@main @MainActor
+final class Secretive: NSObject, NSApplicationDelegate {
+    static func main() {
+        let app = NSApplication.shared
+        let delegate = Secretive()
+        app.delegate = delegate
+        withExtendedLifetime(delegate) { app.run() }
     }
 
-}
+    private var agent: NSRunningApplication?
+    private var opening = false
+    private var confirming = false
 
-extension Secretive {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.accessory)
+        // Keep the sandboxed launcher alive for the lifetime of the embedded
+        // helper. Quitting during launch can terminate the helper on cold start.
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(applicationEnded), name: NSWorkspace.didTerminateApplicationNotification, object: nil)
+        DistributedNotificationCenter.default().addObserver(
+            self, selector: #selector(showLoginItemConfirmation), name: .init(Bundle.hostBundleID + ".showLoginItemConfirmation"),
+            object: nil, suspensionBehavior: .deliverImmediately)
+        DistributedNotificationCenter.default().addObserver(
+            self, selector: #selector(agentReady), name: .init(Bundle.agentBundleID + ".workspaceReady"),
+            object: nil, suspensionBehavior: .deliverImmediately)
+        openWorkspace()
+    }
 
-    struct AppCommands: Commands {
+    @objc private func agentReady(_ note: Notification) {
+        // Sandboxed launches can omit arguments. Honor this readiness signal
+        // only for the embedded process that the user just requested.
+        guard let agent, !agent.isTerminated, note.object as? String == String(agent.processIdentifier) else { return }
+        VaultLauncher.reveal()
+    }
 
-        @Environment(\.openWindow) var openWindow
-        @Environment(\.openURL) var openURL
-        @FocusedValue(\.showCreateSecret) var showCreateSecret
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag && !confirming { openWorkspace() }
+        return false
+    }
 
-        var body: some Commands {
-            CommandGroup(replacing: .appInfo) {
-                Button(.aboutMenuBarTitle, systemImage: "info.circle") {
-                    openWindow(id: String(describing: AboutView.self))
-                }
+    private func openWorkspace() {
+        guard !opening else { return }
+        opening = true
+        Task {
+            defer { opening = false }
+            do {
+                agent = try await VaultLauncher.open()
+                NSApp.setActivationPolicy(.accessory)
+                VaultLauncher.reveal()
+            } catch {
+                NSApp.activate(ignoringOtherApps: true)
+                NSAlert(error: error).runModal()
+                NSApp.terminate(nil)
             }
-            CommandGroup(before: CommandGroupPlacement.appSettings) {
-                Button(.integrationsMenuBarTitle, systemImage: "app.connected.to.app.below.fill") {
-                    openWindow(id: String(describing: IntegrationsView.self))
-                }
-            }
-            CommandGroup(after: CommandGroupPlacement.newItem) {
-                Button(.appMenuNewSecretButton, systemImage: "plus") {
-                    showCreateSecret?()
-                }
-                .keyboardShortcut(KeyboardShortcut(KeyEquivalent("N"), modifiers: [.command, .shift]))
-                .disabled(showCreateSecret?.isEnabled == false)
-            }
-            CommandGroup(replacing: .help) {
-                Button(.appMenuHelpButton) {
-                    openURL(Constants.helpURL)
-                }
-            }
-            SidebarCommands()
         }
     }
 
-}
-
-private enum Constants {
-    static let helpURL = URL(string: "https://github.com/maxgoedjen/secretive/blob/main/FAQ.md")!
-}
-
-
-extension EnvironmentValues {
-
-    // This is injected through .environment modifier below instead of @Entry for performance reasons (basially, restrictions around init/mainactor causing delay in loading secrets/"empty screen" blip).
-    @MainActor fileprivate static let _secretStoreList: SecretStoreList = {
-        let list = SecretStoreList()
-        list.add(store: SecureEnclave.Store())
-        list.add(store: SmartCard.Store())
-        return list
-    }()
-
-    @MainActor fileprivate static let _certificateStore = CertificateStore()
-    @MainActor fileprivate static let _settingsStore = SettingsStore()
-
-    private static let _agentLaunchController = AgentLaunchController()
-    @Entry var agentLaunchController: any AgentLaunchControllerProtocol = _agentLaunchController
-
-    private static let _updater: any UpdaterProtocol = {
-        @AppStorage("defaultsHasRunSetup") var hasRunSetup = false
-        return Updater(checkOnLaunch: hasRunSetup)
-    }()
-    @Entry var updater: any UpdaterProtocol = _updater
-
-    private static let _justUpdatedChecker = JustUpdatedChecker()
-    @Entry var justUpdatedChecker: any JustUpdatedCheckerProtocol = _justUpdatedChecker
-
-    @MainActor var secretStoreList: SecretStoreList {
-        EnvironmentValues._secretStoreList
+    @objc private func applicationEnded(_ note: Notification) {
+        guard let process = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+              process == agent else { return }
+        NSApp.terminate(nil)
     }
 
-    @MainActor var certificateStore: CertificateStore {
-        EnvironmentValues._certificateStore
+    @objc private func showLoginItemConfirmation(_ note: Notification) {
+        guard !confirming else { return }
+        confirming = true
+        Task {
+            await manageLoginItem()
+            confirming = false
+        }
     }
 
-    @MainActor var settingsStore: SettingsStore {
-        EnvironmentValues._settingsStore
+    // A presentation notification can only show this confirmation.
+    // The caller cannot select an action or bypass the local click.
+    private func manageLoginItem() async {
+        NSApp.activate(ignoringOtherApps: true)
+        let service = SMAppService.loginItem(identifier: Bundle.agentBundleID)
+        let status = service.status
+        let alert = NSAlert()
+        alert.messageText = "KCSSH 登录项"
+        let enabled = status == .enabled
+        if status == .requiresApproval {
+            alert.informativeText = "请在系统设置的「登录项与扩展」中允许 KCSSH 在后台运行。"
+            alert.addButton(withTitle: "打开系统设置")
+        } else {
+            alert.informativeText = enabled
+                ? "已设为登录时启动。停用登录项可能同时停止当前 Agent 和签名请求。"
+                : "允许 KCSSH Agent 在登录时自动启动？密钥库窗口不会自动打开。"
+            alert.addButton(withTitle: enabled ? "停用登录项" : "登录时启动")
+        }
+        alert.addButton(withTitle: "取消")
+        alert.buttons[0].keyEquivalent = ""
+        alert.buttons[1].keyEquivalent = "\r"
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        do {
+            if status == .requiresApproval {
+                SMAppService.openSystemSettingsLoginItems()
+            } else if enabled {
+                try await service.unregister()
+            } else {
+                try service.register()
+                if service.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
+            }
+        } catch {
+            NSAlert(error: error).runModal()
+        }
     }
-}
-
-extension FocusedValues {
-    @Entry var showCreateSecret: OpenSheet?
-}
-
-final class OpenSheet {
-
-    let closure: () -> Void
-    let isEnabled: Bool
-
-    init(isEnabled: Bool = true, closure: @escaping () -> Void) {
-        self.isEnabled = isEnabled
-        self.closure = closure
-    }
-
-    func callAsFunction() {
-        closure()
-    }
-
 }

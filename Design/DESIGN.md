@@ -1,3 +1,49 @@
-# Design
+# KCSSH 单窗口设计
 
-The art assets for the App Icon and GitHub image are located on [Sketch Cloud](https://www.sketch.com/s/574333cd-8ceb-40e1-a6d9-189da3f1e5dd).
+[打开可点击的设计稿](Workspace.html) · [查看静态预览](Workspace.png)
+
+![密钥详情与侧栏](Workspace.png)
+
+用浏览器打开同目录的 HTML 文件即可演示。顶部导航用于切换设计场景，实际应用只保留窗口内的控件。示例密钥和授权均为模拟数据，原型不会请求密码或写入钥匙串。
+
+## 窗口和导航
+
+默认窗口为 1000 × 690 点。左侧边栏默认宽 228 点，顶部按名称或指纹搜索。右侧显示选中项，窄窗口允许操作换行和内容滚动。授权提示紧贴工具栏下沿，空状态在余下的区域内居中，操作结果显示在底部。颜色、文字大小和标题栏跟随系统。保留系统的认证、文件选择和必要确认。
+
+| 操作 | 界面响应 |
+| --- | --- |
+| 从 Finder、Dock 或菜单栏打开 | 复用同一个管理窗口。新开时默认选中第一把 iCloud 密钥。空库显示建库或新建密钥步骤，读取失败时提供重试 |
+| 查看密钥 | 首屏提供复制公钥和编辑。仅已启用的密钥显示复制操作。SSH 与 Git 配置按需展开。备份、停用和删除在更多菜单中 |
+| 新建、编辑、查看秘密备注 | 在详情区完成。新建或恢复后自动选中新增的密钥。如果同步时出现多把新密钥，保留原选择。Esc 取消并返回原页。锁定时清除编辑状态，不把秘密备注、密码或授权状态写进窗口恢复信息 |
+| 调整某个应用的提示频率 | 在「最近活动」选已验证的请求，设置授权时间和成功通知，验证后保存。「应用授权」展示计时、规则和撤销入口 |
+| 收到签名请求 | 有管理窗口时暂时切换右侧内容，取消后恢复原编辑页。菜单栏独立运行时仅显示本次请求，结束后收起 |
+| 管理本机密钥和证书 | 侧栏进入「本机与智能卡」，工具栏切换为新建本机密钥。可以拖入证书，重命名在详情区完成 |
+| 配置应用 | 「连接配置」切换工具。「本机设置」管理解锁、备份恢复、通知和登录项。点左下角图标查看版本 |
+
+## 快捷键
+
+| 按键 | 操作 |
+| --- | --- |
+| ⌘N | 默认新建同步密钥，在硬件页新建本机密钥 |
+| ⌘R | 刷新密钥库 |
+| ⌘L | 锁定并撤销计时授权 |
+| ⌘, | 打开本机设置 |
+| Esc | 取消当前编辑 |
+| ⌘W 或 ⌘Q | 关闭管理窗口，保留菜单栏 Agent。完全退出请选「退出 KCSSH 与 Agent」 |
+
+## KCSSH 图标
+
+![KCSSH 盾牌图标](KCSSH.png)
+
+主程序和签名服务共用 [AppIcon.icon](../Sources/Secretive/AppIcon.icon)。盾牌中心的终端提示符采用镂空设计。Icon Composer 中的正面和下缘是独立的 SVG 图层，可分别调整颜色与深度。
+
+菜单栏使用独立的 [MenuShield.svg](../Sources/SecretAgent/MenuBar.xcassets/MenuShield.imageset/MenuShield.svg)。18 点图标加粗了提示符笔画，使用系统模板颜色以适应深浅背景。
+
+在仓库根目录运行以下命令，可以重新导出此页及 README 的预览图。
+
+```sh
+"$(xcode-select -p)/../Applications/Icon Composer.app/Contents/Executables/ictool" \
+  Sources/Secretive/AppIcon.icon --export-preview macOS Default 256 256 1 Design/KCSSH.png
+```
+
+上游 Secretive 的原始设计见 [Sketch Cloud](https://www.sketch.com/s/574333cd-8ceb-40e1-a6d9-189da3f1e5dd)。

@@ -5,43 +5,27 @@ import Common
 
 struct ToolConfigurationView: View {
 
-    private let instructions = Instructions()
+    let runtime: Runtime
     let selectedInstruction: ConfigurationFileInstructions
-    
-    @Environment(\.secretStoreList) private var secretStoreList
+    @State private var selectedSecret: AnySecret?
+    @State private var email = ""
 
-    @State var creating = false
-    @State var selectedSecret: AnySecret?
-    @State var email = ""
-
-    init(selectedInstruction: ConfigurationFileInstructions) {
-        self.selectedInstruction = selectedInstruction
-    }
+    private var hardwareKeys: [AnySecret] { runtime.hardwareStores.flatMap(\.secrets) }
 
     var body: some View {
         Form {
             if selectedInstruction.requiresSecret {
                 Section("iCloud 钥匙串") {
-                    Text("在 Agent 中启用密钥后，打开密钥详情的「连接与签名」，可复制 SSH 配置和 Git 仓库命令。")
-                    Button("打开密钥库与应用授权") { Task { try? await VaultLauncher.open() } }
+                    Text("在密钥详情的「连接与签名」中复制 SSH 登录配置和 Git 仓库命令。")
+                    Button("查看 iCloud 密钥") {
+                        runtime.navigation.page = .library
+                        runtime.navigation.reconcile(runtime.vault.snapshot.entries)
+                    }
                 }
-                if secretStoreList.allSecrets.isEmpty {
+                if hardwareKeys.isEmpty {
                     Section {
                         Text(.integrationsConfigureUsingSecretEmptyCreate)
-                        if let store = secretStoreList.modifiableStore {
-                            HStack {
-                                Spacer()
-                                Button("创建本机 Secure Enclave 密钥") {
-                                    creating = true
-                                }
-                                .sheet(isPresented: $creating) {
-                                    CreateSecretView(store: store) { created in
-                                        selectedSecret = created
-                                    }
-                                }
-                                .fixedSize()
-                            }
-                        }
+                        Button("管理本机密钥") { runtime.navigation.page = .hardware }
                     }
                 } else {
                     Section {
@@ -50,7 +34,7 @@ struct ToolConfigurationView: View {
                                 Text(.integrationsConfigureUsingSecretNoSecret)
                                     .tag(nil as (AnySecret?))
                             }
-                            ForEach(secretStoreList.allSecrets) { secret in
+                            ForEach(hardwareKeys) { secret in
                                 Text(secret.name)
                                     .tag(secret)
                             }
@@ -65,7 +49,7 @@ struct ToolConfigurationView: View {
                         Text(.integrationsConfigureUsingSecretHeader)
                     }
                     .onAppear {
-                        selectedSecret = secretStoreList.allSecrets.first
+                        selectedSecret = hardwareKeys.first
                     }
                 }
             }

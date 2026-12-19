@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KCSSH · 单窗口交互稿</title>
+<style>
+:root{color-scheme:light dark;--blue:light-dark(#0674ea,#409cff);--fg:light-dark(#202124,#f4f4f4);--muted:light-dark(#666974,#abaeb6);--line:light-dark(#00000014,#ffffff18);--card:light-dark(#fff,#343436);--bg:light-dark(#f6f6f8,#242426);--side:light-dark(#edf1f68c,#24252ba6);--hover:light-dark(#0000000a,#ffffff12);--good:light-dark(#23814a,#67d695)}
+*{box-sizing:border-box}
+body{margin:0;background:light-dark(#dae3ef,#14151c);background-image:radial-gradient(ellipse at 70% 20%,#4f9de22b,transparent 64%),radial-gradient(ellipse at 0% 100%,#b1bde640,transparent 60%);font:13px/1.45 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;color:var(--fg);min-height:100vh;display:grid;place-content:center;gap:18px}
+nav{display:flex;align-items:center;gap:3px;color:var(--muted);font-size:12px}
+nav strong{font-size:14px;color:var(--fg);margin-right:auto}
+nav button{font-size:12px;padding:4px 9px;box-shadow:none;background:transparent}
+nav button.on{background:var(--card);color:var(--fg)}
+main{display:flex;width:1000px;height:690px;background:var(--bg);border-radius:25px;box-shadow:0 24px 72px -18px #14253950,0 0 0 1px #0002;overflow:hidden}
+aside{margin:7px 0 7px 7px;padding:0 10px 12px;display:flex;flex-direction:column;width:222px;background:var(--side);box-shadow:0 1px 9px #0001,inset 0 0 0 1px var(--line);border-radius:19px;flex-shrink:0}
+header,footer,.row,.hero,.actions,.status{display:flex;align-items:center;gap:10px}
+aside header{height:49px;padding:0 8px;gap:8px}
+i{border-radius:50%;width:12px;height:12px;background:#ff5e56;box-shadow:inset 0 0 0 1px #0001}
+i+i{background:#ffbd2e}i+i+i{background:#28c840}
+input,button,select,textarea{font:inherit;color:inherit}
+input,select,textarea{background:var(--card);border:1px solid var(--line);padding:7px 10px;border-radius:8px;min-width:0}
+textarea{width:100%;resize:vertical}
+button{display:inline-flex;align-items:center;justify-content:center;gap:6px;background:var(--card);border:0;border-radius:20px;padding:5px 13px;box-shadow:0 1px 3px #0001,0 0 0 .75px var(--line);cursor:pointer;white-space:nowrap}
+button:hover{filter:brightness(.94)}
+button:active{transform:scale(.97)}
+button.primary{background:var(--blue);color:white;font-weight:500}
+button.bare{background:none;box-shadow:none;color:var(--blue);padding:4px}
+button.bare:hover{background:var(--hover)}
+svg{flex-shrink:0;stroke:currentColor;stroke-width:1.7;fill:none;stroke-linejoin:round;stroke-linecap:round;vertical-align:middle;width:17px;height:17px}
+aside button{background:none;box-shadow:none;justify-content:flex-start;gap:10px;padding:9px 10px;border-radius:10px;width:100%}
+aside button svg{color:var(--blue)}
+aside button:hover{background:var(--hover)}
+aside button.on{background:light-dark(#d6e5f9,#244663);font-weight:500}
+aside label{font-size:11px;color:var(--muted);font-weight:600;padding:20px 9px 5px;display:flex;align-items:center}
+aside span{color:var(--muted);font-size:12px;margin-left:auto}
+aside .status{margin-top:auto;padding:12px 6px 2px;border-top:1px solid var(--line)}
+.status img{width:42px}.status strong{font-size:14px}
+small,.hint{font-size:12px;color:var(--muted);line-height:1.55}
+.g{display:inline-block;width:7px;height:7px;border-radius:50%;background:#35bc63;vertical-align:1px;margin-right:5px}
+article{flex:1;min-width:0;display:flex;flex-direction:column}
+article header{padding:0 20px 0 24px;height:62px;gap:9px}
+article header button{height:34px;min-width:34px;padding:0 9px}
+article header button.primary{padding:0 16px}
+h1,h2,h3,p{margin:0}h1{font-size:16px;margin-right:auto}h2{font-size:23px;letter-spacing:-.4px}h3{font-size:13px;margin:22px 0 8px 3px}
+section{overflow:auto;padding:12px 38px 26px;flex:1}
+.hero{gap:14px;margin-bottom:24px}
+.hero div:nth-child(2){flex:1}
+.icon{width:52px;height:52px;border-radius:15px;background:color-mix(in srgb,var(--blue) 11%,transparent);color:var(--blue);display:grid;place-items:center}
+.icon svg{width:27px;height:27px;stroke-width:2.1}
+.box{background:var(--card);border-radius:13px;box-shadow:0 0 0 1px var(--line);padding:0 15px}
+.row{min-height:45px;padding:10px 0}
+.row+.row{border-top:1px solid var(--line)}
+.row>label{width:100px;flex-shrink:0}
+.row>div,.row>input{flex:1}
+.row svg{color:var(--blue)}
+code{font:12px ui-monospace,monospace;color:var(--muted)}
+.hint{margin:8px 2px}
+footer{color:var(--muted);font-size:12px;padding:10px 24px}
+.actions{justify-content:end;margin-top:20px}
+details{padding:11px 0}details+details{border-top:1px solid var(--line)}
+summary{cursor:pointer}details p{margin:10px}
+@media(max-width:1030px){main,nav{width:96vw;min-width:800px}section{padding:12px 22px}}
+</style>
+<nav><strong>KCSSH　<span class="hint">单窗口交互稿 · 模拟数据</span></strong></nav>
+<main>
+<aside>
+<header><i></i><i></i><i></i></header>
+<input type=search placeholder="搜索密钥" oninput="filterKeys(this.value)">
+<label>iCloud 钥匙串<span>3</span></label>
+<div id="keys"></div>
+<label>管理</label>
+<div id="pages"></div>
+<div class="status"><img src="KCSSH.png" alt=""><div><strong>KCSSH</strong><br><small><b class="g"></b>Agent 正在运行</small></div></div>
+</aside>
+<article><header></header><section></section><footer></footer></article>
+</main>
+<script>
+const paths={
+ key:'M13 10a5 5 0 1 1 2 2L6 21H3v-4l3-1v-3h3z M17.8 6.2h.1',
+ lock:'M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3 M12 14v3',
+ clock:'M3 12a9 9 0 1 0 9-9 9 9 0 0 0-8 5 M3 4v5h5 M12 7v5l3 2',
+ shield:'M12 2 3 6v5q0 7 9 11 9-4 9-11V6z M8 12l3 3 5-6',
+ terminal:'M2 4h20v16H2z M6 9l3 3-3 3 M12 15h5',
+ settings:'M3 6h4m4 0h10M3 12h11m4 0h3M3 18h4m4 0h10 M7 6a2 2 0 1 1 0 .1 M14 12a2 2 0 1 1 0 .1 M7 18a2 2 0 1 1 0 .1',
+ plus:'M12 4v16 M4 12h16',copy:'M8 8h12v14H8z M5 17H3V2h12v3',
+ chip:'M5 5h14v14H5z M9 9h6v6H9z M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3',
+ reload:'M20 11a8 8 0 1 0-2 6 M20 5v6h-6',cloud:'M6 19a5 5 0 0 1 0-10 7 7 0 0 1 13 1 4.5 4.5 0 1 1 0 9z'
+}
+const $=s=>document.querySelector(s),icon=i=>i?'<svg viewBox="0 0 24 24"><path d="'+paths[i]+'"/></svg>':''
+const button=(title,to,im='',css='')=>'<button class="'+css+'" onclick="go(\''+to+'\')" title="'+(title||im)+'">'+icon(im)+title+'</button>'
+const box=(name,content)=>'<h3>'+name+'</h3><div class="box">'+content+'</div>'
+const row=(left,value='',action='')=>'<div class="row"><label>'+left+'</label><div>'+value+'</div>'+action+'</div>'
+const hero=(im,name,sub,buttons='')=>'<div class="hero"><div class="icon">'+icon(im)+'</div><div><h2>'+name+'</h2><small>'+sub+'</small></div>'+buttons+'</div>'
+const hint=t=>'<p class="hint">'+t+'</p>'
+const form=(back,name)=>'<div class="actions">'+button('取消',back)+button(name,back,'','primary')+'</div>'
+const nav={home:'密钥详情',new:'新建',auth:'应用授权',rule:'编辑规则',settings:'本机设置',first:'首次使用'}
+const pages={hardware:['本机与智能卡','chip'],auth:['应用授权','shield'],activity:['最近活动','clock'],connect:['连接配置','terminal'],settings:['本机设置','settings']}
+const keys=['Production','GitHub','Staging']
+let selected=0,state='home'
+const copy=button('','copy','copy','bare')
+const field=(name,label)=>row(name,'<input style="width:100%" placeholder="'+label+'" readonly>')
+const app=(name,isRule)=>'<div class="row">'+icon('terminal')+'<div><strong>'+name+'</strong><br><small>Production · ssh demo.example.org</small></div>'+(isRule?'15 分钟 · 汇总提示':'已签名　09:42')+button(isRule?'编辑':'设置规则','rule')+'</div>'
+function filterKeys(q){
+ $('aside label span').textContent=state==='first'?'0':keys.length
+ if(state==='first'){$('#keys').innerHTML=button('设置密钥库','first','cloud','on');return}
+ $('#keys').innerHTML=keys.map((s,i)=>s.toLowerCase().includes(q.toLowerCase())?button(s,''+i,'key',selected===i&&['home','edit','more'].includes(state)?'on':''):'').join('')}
+function go(to){
+ if(['copy','lock','reload'].includes(to)){$('footer').textContent={copy:'已复制（演示）',lock:'已清除当前授权（演示）',reload:'已刷新（演示）'}[to];return}
+ if(/^\d$/.test(to)){selected=+to;to='home'}
+ state=to
+ $('nav').innerHTML=$('nav strong').outerHTML+Object.entries(nav).map(([k,n])=>button(n,k,'',k===to?'on':'')).join('')
+ const group=to==='rule'?'auth':to==='local'?'hardware':to
+ $('#pages').innerHTML=Object.entries(pages).map(([k,[n,im]])=>button(n+(k==='auth'?'<span>1</span>':''),k,im,k===group?'on':'')).join('')
+ filterKeys($('input').value)
+
+ $('article header').innerHTML='<h1>'+(pages[group]?.[0]||'iCloud 钥匙串')+'</h1>'+button('','reload','reload')+button('','lock','lock')+(group==='hardware'?button('新建本机密钥','local','plus','primary'):to==='first'?button('设置密钥库','verify','plus','primary'):button('新建密钥','new','plus','primary'))
+ $('footer').textContent='原型只演示页面切换和布局，不读取或保存任何凭据。'
+ const name=keys[selected],fingerprint='SHA256:ZHx4NkJ6lRzTLtN7VYg0w5B7o1Ej/uU3p0HFXzSqbZ8'
+ let body=''
+ switch(to){
+ case 'home':
+ body=hero('key',name,'ECDSA-384　·　<b class="g"></b>本机已启用',button('复制公钥','copy','copy','primary')+button('编辑','edit')+button('•••','more'))
+ +box('密钥信息',row('指纹','<code>'+fingerprint+'</code>',copy)+row('公钥路径','<code>~/Library/…/PublicKeys/'+name+'.pub</code>',copy)+'<details><summary>OpenSSH 公钥</summary><p><code>ecdsa-sha2-nistp384 AAAA…</code></p></details>')
+ +box('备注',row('明文备注','用于 SSH 登录与 Git 签名')+row('秘密备注','<small>已单独加密</small>',button('验证并查看','verify','lock')))
+ +box('连接与签名','<details><summary>SSH 登录</summary><p>为单个主机生成连接配置</p></details><details><summary>Git 提交签名</summary><p>复制终端环境变量和仓库配置</p></details>');break
+ case 'edit':case 'new':body=hero('key',to==='edit'?'编辑密钥信息':'新建 SSH 密钥','iCloud 钥匙串 · 加密同步')+box('密钥',field('名称',to==='edit'?name:'例如 Production')+row('算法','ECDSA-384'))+box('备注',field('明文备注','可选，锁定时仍可见')+field('秘密备注','可选，单独加密保存'))+hint('每类备注最多 1024 字节。')+box('身份验证',row('本机验证','Secure Enclave',button('改用主密码','verify')))+form('home',to==='edit'?'验证并保存':'新建 SSH 密钥');break
+ case 'auth':body=hero('shield','应用授权','仅对这台 Mac 生效，默认每次确认。')+box('当前授权',row('Terminal','Production　·　剩余 12 分 08 秒',button('撤销','lock')))+box('本机规则',app('Terminal',true)+app('Xcode',true))+hint('从最近活动中选择已验证的来源，为应用、密钥与目标设置授权时间。')+button('查看最近活动','activity','','bare');break
+ case 'activity':body=hero('clock','最近活动','记录只保留至本次运行结束。')+box('签名 10 次　请求认证 1 次　复用 9 次',app('Terminal')+app('Xcode'));break
+ case 'rule':body=hero('shield','编辑应用授权','Terminal · Production')+box('授权范围',row('目标','ssh demo.example.org')+row('指纹','<code>'+fingerprint+'</code>')+row('应用','com.apple.Terminal'))+box('授权策略',row('授权时间','','<select><option>15 分钟</option><option>每次确认</option><option>5 分钟</option></select>')+row('成功通知','','<select><option>汇总提示</option><option>仅首次提示</option></select>')+row('始终拒绝','','<input type="checkbox">'))+hint('首次成功签名后开始计时。后续使用不会延长授权。')+form('auth','验证并保存');break
+ case 'settings':body=hero('settings','本机设置','此处的解锁方式和通知偏好仅用于这台 Mac。')+box('解锁与恢复',row('快速解锁','Secure Enclave',button('管理','verify'))+row('主密码','',button('更改主密码','verify'))+row('加密备份','',button('验证或恢复','verify')))+box('签名请求',row('成功通知','按应用授权规则发送')+row('合并请求','达到 5 项时集中确认','<input type="checkbox" checked>'))+box('KCSSH',row('Agent','正在运行')+row('关于','KCSSH · macOS'));break
+ case 'connect':body=hero('terminal','连接配置','为 SSH、Git 或日常使用的 Shell 设置 KCSSH。')+box('OpenSSH',row('配置文件','<code>~/.ssh/config</code>')+row('添加以下内容','<code>Host *<br>　IdentityAgent …/agent.sock</code>',copy))+button('查看密钥专属配置','home','','bare');break
+ case 'local':body=hero('chip','新建本机密钥','Secure Enclave · 仅限这台 Mac')+box('密钥',field('名称','例如 Work Mac'))+form('hardware','创建');break
+ case 'hardware':body=hero('chip','本机与智能卡','硬件密钥仅在本机使用。')+box('Secure Enclave',row('本机密钥','工作 Mac',button('查看','home')));break
+ case 'first':body=hero('cloud','设置 iCloud 密钥库','开启系统的 iCloud 密码与钥匙串后继续。')+box('已在其他设备上使用 KCSSH',row('等待同步','先刷新检查已有密钥库，避免重复创建。',button('刷新','reload')))+box('首次使用',row('创建密钥库','设置主密码保护新密钥。',button('开始','verify','','primary')));break
+ case 'more':body=hero('key',name,'密钥操作')+box('更多操作',row('加密备份','',button('创建备份','verify'))+row('仅本机停用','',button('停用','verify'))+row('从 iCloud 删除','',button('删除','verify')))+button('返回','home','','bare');break
+ default:body=hero('lock','身份验证','设计稿不会请求认证或接收真实密码。')+box('本机验证',row('验证方式','Secure Enclave / 主密码'))+form('home','完成演示')
+ }
+ $('section').innerHTML=body
+ $('section').scrollTop=0
+}
+document.addEventListener('keydown',e=>{
+ const back={rule:'auth',local:'hardware',new:'home',edit:'home',more:'home',verify:'home'}
+ if(e.key==='Escape'&&back[state])go(back[state])
+})
+go(location.hash.slice(1)||'home')
+</script>
+</html>

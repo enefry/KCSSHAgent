@@ -10,9 +10,10 @@ struct EditCertificateView: View {
     @State private var name: String
     @State var errorText: String?
 
-    @Environment(\.dismiss) var dismiss
+    let dismiss: () -> Void
 
-    init(store: CertificateStore, certificate: Certificate) {
+    init(store: CertificateStore, certificate: Certificate, dismiss: @escaping () -> Void) {
+        self.dismiss = dismiss
         self.store = store
         self.certificate = certificate
         name = certificate.name

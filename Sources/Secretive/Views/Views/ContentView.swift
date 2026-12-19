@@ -1,257 +1,226 @@
 import SwiftUI
-import Common
-import SecretKit
-import SecureEnclaveSecretKit
-import SmartCardSecretKit
-import Brief
-import SSHProtocolKit
-import SharedXPCServices
+import VaultKit
+import SecretAgentKit
 import CertificateKit
 
-struct ContentView: View {
+enum WorkspacePage: Hashable {
+    case library, key(String), hardware, authorization, activity, integrations, settings, about
 
-    @State var selection: StoreListView.StoreListSelection?
+    var title: String {
+        switch self {
+        case .library, .key: "iCloud 钥匙串"
+        case .hardware: "本机与智能卡"
+        case .authorization: "应用授权"
+        case .activity: "最近活动"
+        case .integrations: "连接配置"
+        case .settings: "本机设置"
+        case .about: "关于 KCSSH"
+        }
+    }
+}
 
-    @State private var selectedUpdate: Release?
+@Observable @MainActor
+final class WorkspaceNavigation {
+    enum Editor {
+        case vault(VaultAction), rule(AuthorizationRule), hardware(HardwareEditor)
+    }
 
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.openWindow) private var openWindow
-    @Environment(\.secretStoreList) private var storeList
-    @Environment(\.certificateStore) private var certificateStore
-    @Environment(\.updater) private var updater
-    @Environment(\.agentLaunchController) private var agentLaunchController
+    var page = WorkspacePage.library {
+        didSet { if page != oldValue { status = nil } }
+    }
+    var editor: Editor? {
+        didSet { if editor != nil { editID = UUID() } }
+    }
+    private(set) var editID = UUID()
+    var status: String?
+    var choosingBackup = false
+    var hardwareSelection: HardwareSelection?
+    var search = ""
 
-    @AppStorage("defaultsHasRunSetup") private var hasRunSetup = false
-    @State private var cloud = true
-    @State private var showingCreation = false
-    @State private var launchError: String?
-    @State private var showingAppPathNotice = false
-    @State private var runningSetup = false
-    @State private var showingAgentInfo = false
+    func abandonEdit() {
+        editID = UUID()
+        editor = nil
+        status = nil
+        choosingBackup = false
+        search = ""
+    }
+
+    func reset() {
+        abandonEdit()
+        hardwareSelection = nil
+        page = .library
+    }
+
+    func invalidateVaultEditor() {
+        // A successful change can invalidate the vault before perform() returns.
+        // Remove the sensitive form now, but allow that operation to report its result.
+        if case .vault = editor { editor = nil }
+        choosingBackup = false
+    }
+
+    func finishEdit(_ ticket: UUID, message: String?, created: String? = nil) {
+        guard ticket == editID else { return }
+        editID = UUID()
+        editor = nil
+        if let created {
+            search = ""
+            page = .key(created)
+        }
+        status = message
+    }
+
+    func create(in vault: VaultStore) {
+        guard editor == nil, vault.lastError == nil else { return }
+        if vault.snapshot.hasHeader {
+            editor = .vault(.create)
+        } else if page == .library {
+            editor = .vault(.initialize)
+        } else {
+            page = .library
+        }
+    }
+
+    func reconcile(_ entries: [VaultEntry]) {
+        switch page {
+        case .key(let id) where entries.contains(where: { $0.id == id }): return
+        case .key, .library:
+            page = entries.first.map { .key($0.id) } ?? .library
+        default: return
+        }
+    }
+}
+
+struct WorkspaceSidebar: View {
+    let runtime: Runtime
+    @Bindable var navigation: WorkspaceNavigation
+
+    private var entries: [VaultEntry] {
+        runtime.vault.lastError == nil ? runtime.vault.snapshot.entries : []
+    }
+
+    private var filtered: [VaultEntry] {
+        let query = navigation.search.trimmingCharacters(in: .whitespacesAndNewlines)
+        return entries.filter {
+            query.isEmpty || $0.secret.name.localizedCaseInsensitiveContains(query) ||
+                $0.secret.fingerprint.localizedCaseInsensitiveContains(query)
+        }
+    }
 
     var body: some View {
-        VStack {
-            Picker("存储方式", selection: $cloud) {
-                Text("iCloud 钥匙串").tag(true)
-                Text("本机 Secure Enclave 与智能卡").tag(false)
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
-            .padding(.top, 10)
-            if cloud {
-                ContentUnavailableView {
-                    Label("iCloud 钥匙串 · 加密同步", systemImage: "lock.icloud")
-                } description: {
-                    Text("默认使用 ECDSA-384。密钥库主密码用于新设备解锁，每台 Mac 独立管理签名权限。")
-                } actions: {
-                    Button("打开密钥库与应用授权") { presentVault() }
-                        .buttonStyle(.borderedProminent)
-                    if let launchError { Text(launchError).foregroundStyle(.red) }
-                }
-            } else if storeList.anyAvailable {
-                StoreListView(selection: $selection)
-            } else {
-                NoStoresView()
-            }
-        }
-        .frame(minWidth: 640, minHeight: 320)
-        .toolbar {
-            toolbarItem(updateNoticeView, id: "update")
-            toolbarItem(runningOrRunSetupView, id: "setup")
-            toolbarItem(appPathNoticeView, id: "appPath")
-            toolbarItem(newItemView, id: "new")
-        }
-        .onAppear {
-            if !hasRunSetup {
-                runningSetup = true
-            }
-        }
-        .dropDestination(for: URL.self) { items, location in
-                guard let url = items.first, url.pathExtension == "pub" else { return false }
-            Task {
-                do {
-                    let data = try Data(contentsOf: url)
-                    let parser = try await XPCCertificateParser()
-                    let cert = try await parser.parse(data: data)
-                    let wrapped = Certificate(openSSHCertificate: cert, rawData: data)
-                    try certificateStore.save(certificate: wrapped)
-                    cloud = false
-                    selection = .certificate(wrapped)
-                } catch {
-
+        VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("搜索密钥", text: $navigation.search)
+                    .textFieldStyle(.plain)
+                    .onSubmit { if let first = filtered.first { navigation.page = .key(first.id) } }
+                if !navigation.search.isEmpty {
+                    Button("清空", systemImage: "xmark.circle.fill") { navigation.search = "" }
+                        .buttonStyle(.plain).foregroundStyle(.secondary).labelStyle(.iconOnly)
                 }
             }
-            return true
-        } isTargeted: { _ in }
-        .focusedSceneValue(\.showCreateSecret,  .init(isEnabled: !runningSetup) {
-            if cloud { presentVault() } else { showingCreation = true }
-        })
-        .sheet(isPresented: $showingCreation) {
-            if let modifiable = storeList.modifiableStore {
-                CreateSecretView(store: modifiable) { created in
-                    if let created {
-                        selection = .secret(created)
+            .padding(8)
+            .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 9))
+            .padding(.horizontal, 13).padding(.top, 6).padding(.bottom, 8)
+            List(selection: $navigation.page) {
+                Section {
+                    if entries.isEmpty {
+                        let title = runtime.vault.snapshot.hasHeader ? "我的密钥" : "设置密钥库"
+                        Label(runtime.vault.lastError != nil ? "密钥库" : title, systemImage: "lock.icloud")
+                            .tag(WorkspacePage.library)
+                    } else if filtered.isEmpty {
+                        Text("未找到密钥").foregroundStyle(.secondary).selectionDisabled()
+                    } else {
+                        ForEach(filtered) { entry in
+                            Label(entry.secret.name, systemImage: entry.enabled ? "key" : "key.slash")
+                                .lineLimit(1).truncationMode(.middle)
+                                .help(entry.secret.name + " · " + entry.secret.fingerprint)
+                                .tag(WorkspacePage.key(entry.id))
+                        }
+                    }
+                } header: {
+                    HStack {
+                        Text("iCloud 钥匙串")
+                        Spacer()
+                        Text("\(entries.count)").monospacedDigit().padding(.trailing, 12)
                     }
                 }
+                Section("管理") {
+                    item(.hardware, "cpu")
+                    Label("应用授权", systemImage: "checkmark.shield")
+                        .badge(runtime.handler.grants.count)
+                        .tag(WorkspacePage.authorization)
+                    item(.activity, "clock.arrow.circlepath")
+                    item(.integrations, "terminal")
+                    item(.settings, "slider.horizontal.3")
+                }
             }
+            .listStyle(.sidebar)
+            .environment(\.defaultMinListRowHeight, 34)
+            Divider().padding(.horizontal, 14)
+            Button { navigation.page = .about } label: {
+                HStack(spacing: 8) {
+                    Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 42, height: 42)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(verbatim: "KCSSH").font(.headline)
+                        HStack(spacing: 5) {
+                            Circle().fill(runtime.startupError == nil ? Color.green : .red).frame(width: 7, height: 7)
+                            Text(runtime.startupError == nil ? "Agent 正在运行" : "Agent 启动失败")
+                                .font(.callout).foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer()
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).padding(14).help("关于 KCSSH")
         }
-        .sheet(isPresented: $runningSetup) {
-            SetupView(setupComplete: $hasRunSetup)
-        }
+        .navigationSplitViewColumnWidth(min: 200, ideal: 228, max: 320)
     }
 
+    private func item(_ page: WorkspacePage, _ symbol: String) -> some View {
+        Label(page.title, systemImage: symbol).tag(page)
+    }
 }
 
-extension ContentView {
+struct WorkspaceForm<Content: View>: View {
+    @ViewBuilder let content: () -> Content
 
-
-    private func presentVault() {
-        Task {
-            do {
-                try await VaultLauncher.open()
-                agentLaunchController.check()
-                launchError = nil
-            } catch {
-                launchError = "无法启动内置 Agent。请检查登录项或从菜单栏打开密钥库。"
-            }
-        }
+    var body: some View {
+        Form { content() }
+            .formStyle(.grouped)
+            .frame(maxWidth: 850)
+            .frame(maxWidth: .infinity)
+            .background(Color(nsColor: .windowBackgroundColor))
     }
-
-    @ToolbarContentBuilder
-    func toolbarItem(_ view: some View, id: String) -> some ToolbarContent {
-        if #available(macOS 26.0, *) {
-            ToolbarItem(id: id) { view }
-                .sharedBackgroundVisibility(.hidden)
-        } else {
-            ToolbarItem(id: id) { view }
-        }
-    }
-
-    /// Item either showing a "everything's good, here's more info" or "something's wrong, re-run setup" message
-    /// These two are mutually exclusive
-    @ViewBuilder
-    var runningOrRunSetupView: some View {
-        agentStatusToolbarView
-    }
-
-    var updateNoticeContent: (LocalizedStringResource, Color)? {
-        guard let update = updater.update else { return nil }
-        if update.critical {
-            return (.updateCriticalNoticeTitle, .red)
-        } else {
-            if updater.currentVersion.isTestBuild {
-                return (.updateTestNoticeTitle, .blue)
-            } else {
-                return (.updateNormalNoticeTitle, .orange)
-            }
-        }
-    }
-
-    @ViewBuilder
-    var updateNoticeView: some View {
-        if let update = updater.update, let (text, color) = updateNoticeContent {
-            Button(action: {
-                selectedUpdate = update
-            }, label: {
-                Text(text)
-                    .font(.headline)
-                    .foregroundColor(.white)
-            })
-            .buttonStyle(ToolbarStatusButtonStyle(color: color))
-            .sheet(item: $selectedUpdate) { update in
-                UpdateDetailView(update: update)
-            }
-        }
-    }
-
-    @ViewBuilder
-    var newItemView: some View {
-        if cloud || (storeList.modifiableStore?.isAvailable ?? false) {
-            Button(.appMenuNewSecretButton, systemImage: "plus") {
-                if cloud { presentVault() } else { showingCreation = true }
-            }
-            .toolbarCircleButton()
-        }
-    }
-
-    @ViewBuilder
-    var agentStatusToolbarView: some View {
-        Button(action: {
-            showingAgentInfo = true
-        }, label: {
-            HStack {
-                if agentLaunchController.running {
-                    Text(.agentRunningNoticeTitle)
-                        .font(.headline)
-                        .foregroundColor(colorScheme == .light ? Color(white: 0.3) : .white)
-                    Circle()
-                        .frame(width: 10, height: 10)
-                        .foregroundColor(Color.green)
-                } else {
-                    Text(.agentNotRunningNoticeTitle)
-                        .font(.headline)
-                    Circle()
-                        .frame(width: 10, height: 10)
-                        .foregroundColor(Color.red)
-                }
-            }
-        })
-        .buttonStyle(
-            ToolbarStatusButtonStyle(
-                lightColor: agentLaunchController.running ? .black.opacity(0.05) : .red.opacity(0.75),
-                darkColor: agentLaunchController.running ? .white.opacity(0.05) : .red.opacity(0.5),
-            )
-        )
-        .popover(isPresented: $showingAgentInfo, attachmentAnchor: attachmentAnchor, arrowEdge: .bottom) {
-            AgentStatusView()
-        }
-    }
-
-    @ViewBuilder
-    var appPathNoticeView: some View {
-        if !ApplicationDirectoryController().isInApplicationsDirectory {
-            Button(action: {
-                showingAppPathNotice = true
-            }, label: {
-                Group {
-                    Text(.appNotInApplicationsNoticeTitle)
-                }
-                .font(.headline)
-                .foregroundColor(.white)
-            })
-            .buttonStyle(ToolbarStatusButtonStyle(color: .orange))
-            .confirmationDialog(.appNotInApplicationsNoticeTitle, isPresented: $showingAppPathNotice) {
-                Button(.appNotInApplicationsNoticeCancelButton, role:  .cancel) {
-                }
-                Button(.appNotInApplicationsNoticeQuitButton) {
-                    NSWorkspace.shared.selectFile(Bundle.main.bundlePath, inFileViewerRootedAtPath: Bundle.main.bundlePath)
-                    NSApplication.shared.terminate(nil)
-                }
-            } message: {
-                Text(.appNotInApplicationsNoticeDetailDescription)
-            }
-            .dialogIcon(Image(systemName: "folder.fill.badge.questionmark"))
-        }
-    }
-
-    var attachmentAnchor: PopoverAttachmentAnchor {
-        .rect(.bounds)
-    }
-
 }
 
+struct WorkspaceHeading: View {
+    let icon: String
+    let title: String
+    let subtitle: String
+    var enabled: Bool?
 
-//#Preview {
-//    // Empty on modifiable and nonmodifiable
-//    ContentView(showingCreation: .constant(false), runningSetup: .constant(false), hasRunSetup: .constant(true))
-//        .environment(Preview.storeList(stores: [Preview.Store(numberOfRandomSecrets: 0)], modifiableStores: [Preview.StoreModifiable(numberOfRandomSecrets: 0)]))
-//        .environment(PreviewUpdater())
-//}
-//
-//#Preview {
-//    // 5 items on modifiable and nonmodifiable
-//    ContentView(showingCreation: .constant(false), runningSetup: .constant(false), hasRunSetup: .constant(true))
-//        .environment(Preview.storeList(stores: [Preview.Store()], modifiableStores: [Preview.StoreModifiable()]))
-//        .environment(PreviewUpdater())
-//}
+    var body: some View {
+        HStack(spacing: 14) {
+            Image(systemName: icon).font(.system(size: 25, weight: .medium))
+                .foregroundStyle(Color.accentColor)
+                .frame(width: 52, height: 52)
+                .background(Color.accentColor.opacity(0.11), in: RoundedRectangle(cornerRadius: 15))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(title).font(.system(size: 22, weight: .bold))
+                    .lineLimit(2).truncationMode(.middle).help(title)
+                HStack(spacing: 6) {
+                    Text(subtitle)
+                    if let enabled {
+                        Text("·")
+                        Circle().fill(enabled ? Color.green : .orange).frame(width: 7, height: 7)
+                        Text(enabled ? "本机已启用" : "待验证或已停用")
+                    }
+                }
+                .font(.callout).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+}

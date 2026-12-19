@@ -1,42 +1,19 @@
 import SwiftUI
 import CertificateKit
-import SSHProtocolKit
 
 struct CertificateListItemView: View {
-
-    @Environment(\.certificateStore) private var store
-
-    var certificate: Certificate
-
-    @State var isDeleting: Bool = false
-    @State var isRenaming: Bool = false
-
-    var deletedCertificate: (Certificate) -> Void
-    var renamedCertificate: (Certificate) -> Void
+    let store: CertificateStore
+    let certificate: Certificate
+    let navigation: WorkspaceNavigation
+    @State private var deleting = false
 
     var body: some View {
-        NavigationLink(value: certificate) {
-            Text(certificate.name)
+        HStack {
+            Spacer()
+            Button(.secretListEditButton) { navigation.editor = .hardware(.certificate(certificate)) }
+            Button(.secretListDeleteButton, role: .destructive) { deleting = true }
         }
-        .sheet(isPresented: $isRenaming, onDismiss: {
-            renamedCertificate(certificate)
-        }, content: {
-            EditCertificateView(store: store, certificate: certificate)
-        })
-        .showingDeleteConfirmation(isPresented: $isDeleting, certificate, store) { deleted in
-            if deleted {
-                deletedCertificate(certificate)
-            }
-        }
-        .contextMenu {
-                Button(action: { isRenaming = true }) {
-                    Image(systemName: "pencil")
-                    Text(.secretListEditButton)
-                }
-                Button(action: { isDeleting = true }) {
-                    Image(systemName: "trash")
-                    Text(.secretListDeleteButton)
-                }
-        }
+        .padding(.horizontal, 24)
+        .showingDeleteConfirmation(isPresented: $deleting, certificate, store) { _ in }
     }
 }

@@ -27,14 +27,14 @@ struct CertificateDetailView: View {
                     Spacer()
                         .frame(height: 20)
                     CopyableView(
-                        title: .secretDetailSha256FingerprintLabel,
+                        title: .certificateDetailSha256PublicKeyFingerprintLabel,
                         image: Image(systemName: "touchid"),
                         text: OpenSSHCertificateWriter().openSSHSHA256KeyFingerprint(publicKey: certificate.publicKey)
                     )
                     Spacer()
                         .frame(height: 20)
                     CopyableView(
-                        title: .secretDetailSha256FingerprintLabel,
+                        title: .certificateDetailSha256SigningKeyFingerprintLabel,
                         image: Image(systemName: "touchid"),
                         text: OpenSSHCertificateWriter().openSSHSHA256KeyFingerprint(publicKey: certificate.signingKey)
                     )

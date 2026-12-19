@@ -21,7 +21,7 @@ public struct VaultSecret: Secret {
         self.name = name
         self.publicKey = publicKey
         attributes = Attributes(keyType: algorithm.type, authentication: .presenceRequired,
-                                publicKeyAttribution: "KCSSHAgent")
+                                publicKeyAttribution: "KCSSH")
         revisionDigest = digest
     }
 

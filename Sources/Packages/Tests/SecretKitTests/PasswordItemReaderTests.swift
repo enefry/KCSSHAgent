@@ -35,6 +35,14 @@ struct PasswordItemReaderTests {
         #expect(rows.compactMap { $0[kSecValueData] as? Data } == [Data("a".utf8), Data("b".utf8)])
     }
 
+    @Test func unavailableKeychainIsNotAnEmptyVault() {
+        let locked = KeychainError(statusCode: errSecInteractionNotAllowed).localizedDescription
+        let invalid = KeychainError(statusCode: errSecDecode).localizedDescription
+        #expect(locked.contains("解锁"))
+        #expect(invalid.contains("不要重新创建"))
+        #expect(!locked.contains("SecretKit.KeychainError"))
+    }
+
     @Test func missingOrCrossGroupItemFailsWholeRead() throws {
         let base = query(sync: true)
         #expect(try PasswordItemReader.rows(matching: base) { _ in nil }.isEmpty)

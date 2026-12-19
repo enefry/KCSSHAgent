@@ -77,9 +77,24 @@ public extension CFError {
 }
 
 /// A wrapper around an error code reported by a Keychain API.
-public struct KeychainError: Error {
+public struct KeychainError: LocalizedError {
     /// The status code involved, if one was reported.
     public let statusCode: OSStatus?
+
+    public var errorDescription: String? {
+        switch statusCode {
+        case errSecInteractionNotAllowed, errSecNotAvailable:
+            "钥匙串暂不可用。请解锁这台 Mac 后刷新。"
+        case errSecMissingEntitlement:
+            "无法访问钥匙串。请检查 KCSSH Agent 的签名和访问组。"
+        case errSecDecode:
+            "无法完整读取钥匙串记录。请等待同步后刷新，暂时不要重新创建密钥库。"
+        case let code?:
+            "访问钥匙串失败（OSStatus \(code)）。请稍后刷新。"
+        case nil:
+            "访问钥匙串失败。请稍后刷新。"
+        }
+    }
 
     /// Initializes a KeychainError with an optional error code.
     /// - Parameter statusCode: The status code returned by the keychain operation, if one is applicable.

@@ -56,7 +56,7 @@ public struct OpenSSHPublicKeyWriter: Sendable {
             return comment
         } else {
             let dashedKeyName = secret.name.replacingOccurrences(of: " ", with: "-")
-            let dashedHostName = ["secretive", Host.current().localizedName, "local"]
+            let dashedHostName = ["kcssh", Host.current().localizedName, "local"]
                 .compactMap { $0 }
                 .joined(separator: ".")
                 .replacingOccurrences(of: " ", with: "-")

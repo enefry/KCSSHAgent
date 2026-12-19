@@ -52,7 +52,7 @@ import Observation
             let settings = await center.notificationSettings()
             guard settings.authorizationStatus == .authorized, generation == id else { return }
             let content = UNMutableNotificationContent()
-            content.title = "KCSSHAgent"
+            content.title = "KCSSH"
             content.body = "已完成 \(count) 次 SSH 签名"
             let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
             do {

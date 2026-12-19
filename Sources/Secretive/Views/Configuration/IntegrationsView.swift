@@ -2,49 +2,33 @@ import SwiftUI
 
 struct IntegrationsView: View {
 
-    @Environment(\.dismiss) private var dismiss
-
-    @State private var selectedInstruction: ConfigurationFileInstructions?
-    private let instructions = Instructions()
+    let runtime: Runtime
+    @State private var selectedInstruction: ConfigurationFileInstructions? = Instructions().ssh
 
     var body: some View {
-        NavigationSplitView {
-            List(selection: $selectedInstruction) {
-                ForEach(instructions.instructions) { group in
-                    Section(group.name) {
-                        ForEach(group.instructions) { instruction in
-                            Text(instruction.tool)
-                                .padding(.vertical, 8)
-                                .tag(instruction)
+        VStack(spacing: 0) {
+            HStack {
+                WorkspaceHeading(icon: "terminal", title: "连接配置", subtitle: "为 SSH、Git 或日常使用的 Shell 设置 KCSSH。")
+                Picker("工具", selection: $selectedInstruction) {
+                    ForEach(Instructions().instructions) { group in
+                        Section(group.name) {
+                            ForEach(group.instructions) { instruction in
+                                Text(instruction.tool).tag(Optional(instruction))
+                            }
                         }
                     }
                 }
+                .frame(maxWidth: 225)
             }
-        } detail: {
-            IntegrationsDetailView(selectedInstruction: $selectedInstruction)
+            .padding(.horizontal, 24).padding(.top, 16)
+            IntegrationsDetailView(runtime: runtime, selectedInstruction: $selectedInstruction)
         }
-        .toolbar {
-            Button(.setupDoneButton) {
-                dismiss()
-            }
-        }
-        .toolbarBackgroundVisibility(.hidden, for: .automatic)
-        .containerBackground(.thinMaterial, for: .window)
-        .onAppear {
-            selectedInstruction = instructions.gettingStarted
-        }
-        .frame(minWidth: 400, minHeight: 400)
     }
-
 }
 
 struct IntegrationsDetailView: View {
-
-    @Binding private var selectedInstruction: ConfigurationFileInstructions?
-
-    init(selectedInstruction: Binding<ConfigurationFileInstructions?>) {
-        _selectedInstruction = selectedInstruction
-    }
+    let runtime: Runtime
+    @Binding var selectedInstruction: ConfigurationFileInstructions?
 
     var body: some View {
         if let selectedInstruction {
@@ -52,7 +36,7 @@ struct IntegrationsDetailView: View {
             case .gettingStarted:
                 GettingStartedView(selectedInstruction: $selectedInstruction)
                 case .tool:
-                    ToolConfigurationView(selectedInstruction: selectedInstruction)
+                    ToolConfigurationView(runtime: runtime, selectedInstruction: selectedInstruction).id(selectedInstruction)
                 case .otherShell:
                     Form {
                         Section {
@@ -79,9 +63,4 @@ struct IntegrationsDetailView: View {
 
     }
 
-}
-
-#Preview {
-    IntegrationsView()
-        .frame(height: 500)
 }
