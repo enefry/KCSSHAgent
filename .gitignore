@@ -97,3 +97,6 @@ contents.xcworkspacedata
 # Per-User Configs
 
 Sources/Config/OpenSource.xcconfig
+
+# Project-local Xcode and validation artifacts
+.noindex/

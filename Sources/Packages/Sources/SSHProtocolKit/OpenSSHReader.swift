@@ -38,7 +38,7 @@ public final class OpenSSHReader {
         if remaining.isEmpty {
             done = true
         }
-        let value = unsafe lengthChunk.bytes.unsafeLoad(as: T.self)
+        let value = unsafe lengthChunk.withUnsafeBytes { unsafe $0.loadUnaligned(as: T.self) }
         return convertEndianness ? T(value.bigEndian) : T(value)
     }
 
@@ -51,11 +51,13 @@ public final class OpenSSHReader {
         if remaining.isEmpty {
             done = true
         }
-        return unsafe lengthChunk.bytes.unsafeLoad(as: Bool.self)
+        guard let byte = lengthChunk.first, byte <= 1 else { throw .incorrectFormat }
+        return byte == 1
     }
 
     public func readNextChunkAsString(convertEndianness: Bool = true) throws(OpenSSHReaderError) -> String {
-        try String(decoding: readNextChunk(convertEndianness: convertEndianness), as: UTF8.self)
+        guard let text = try String(data: readNextChunk(convertEndianness: convertEndianness), encoding: .utf8) else { throw .incorrectFormat }
+        return text
     }
 
     public func readNextChunkAsSubReader(convertEndianness: Bool = true) throws(OpenSSHReaderError) -> OpenSSHReader {

@@ -13,6 +13,7 @@ let package = Package(
         .macOS(.v14)
     ],
     products: [
+        .library(name: "VaultKit", targets: ["VaultKit"]),
         .library(
             name: "SecretKit",
             targets: ["SecretKit"]),
@@ -35,6 +36,12 @@ let package = Package(
     dependencies: [
     ],
     targets: [
+        .target(name: "CArgon2", path: "Sources/Packages/Sources/CArgon2", exclude: ["LICENSE", "README.md"],
+                cSettings: [.define("ARGON2_NO_THREADS")]),
+        .target(name: "VaultKit", dependencies: ["SecretKit", "SSHProtocolKit", "CArgon2"],
+                path: "Sources/Packages/Sources/VaultKit", swiftSettings: swiftSettings),
+        .testTarget(name: "VaultKitTests", dependencies: ["VaultKit", "SSHProtocolKit", "SecretKit"],
+                    path: "Sources/Packages/Tests/VaultKitTests", swiftSettings: swiftSettings),
         .target(
             name: "SecretKit",
             dependencies: [],

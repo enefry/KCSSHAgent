@@ -16,9 +16,9 @@ public struct OpenSSHSignatureWriter: Sendable {
         case .ecdsa:
             // https://datatracker.ietf.org/doc/html/rfc5656#section-3.1
             ecdsaSignature(signature, keyType: secret.keyType)
-        case .mldsa:
+        case .mldsa, .ed25519:
             // https://datatracker.ietf.org/doc/html/draft-sfluhrer-ssh-mldsa-05
-            mldsaSignature(signature, keyType: secret.keyType)
+            byteStringSignature(signature, keyType: secret.keyType)
         case .rsa:
             // https://datatracker.ietf.org/doc/html/rfc4253#section-6.6
             rsaSignature(signature)
@@ -64,7 +64,7 @@ extension OpenSSHSignatureWriter {
         return mutSignedData
     }
 
-    func mldsaSignature(_ rawRepresentation: Data, keyType: KeyType) -> Data {
+    func byteStringSignature(_ rawRepresentation: Data, keyType: KeyType) -> Data {
         var mutSignedData = Data()
         var sub = Data()
         sub.append(OpenSSHPublicKeyWriter().openSSHIdentifier(for: keyType).lengthAndData)

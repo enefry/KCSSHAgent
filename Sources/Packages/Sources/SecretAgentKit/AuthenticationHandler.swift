@@ -1,53 +1,27 @@
 @unsafe @preconcurrency import LocalAuthentication
 import SecretKit
-import OSLog
+import Foundation
 import SettingsKit
 
-/// A context describing a persisted authentication.
+/// In-memory authorization bound to one request or an explicit set of requests.
 public final class AuthenticationContext: AuthenticationContextProtocol {
 
-    /// The Secret to persist authentication for.
+    /// The key being authorized.
     public let secret: AnySecret
-    /// The LAContext used to authorize the persistent context.
+    /// The system authentication session, never encoded or restored from disk.
     public let laContext: LAContext?
 
-    enum Validity {
-        /// - Note -  Monotonic time instead of Date() to prevent people setting the clock back.
-        case time(monotonicExpiration: UInt64)
-        case requestIDs(Set<UUID>)
-        case exclusive(UUID)
+    private let ids: Set<UUID>
+    @MainActor private var completed = Set<UUID>()
+    @MainActor func finish(_ request: SignatureRequest) -> Bool {
+        completed.insert(request.id)
+        return ids.isSubset(of: completed)
     }
 
-    let validity: Validity
-
-    /// Initializes a context.
-    /// - Parameters:
-    ///   - secret: The Secret to persist authentication for.
-    ///   - duration: The duration of the authorization context, in seconds.
-    init<SecretType: Secret>(secret: SecretType, duration: TimeInterval) {
+    init<SecretType: Secret>(secret: SecretType, requests: Set<SignatureRequest>, force: Bool = false) {
         self.secret = AnySecret(secret)
-        let durationInNanoSeconds = Measurement(value: duration, unit: UnitDuration.seconds).converted(to: .nanoseconds).value
-        self.validity = .time(monotonicExpiration: clock_gettime_nsec_np(CLOCK_MONOTONIC) + UInt64(durationInNanoSeconds))
-        let newContext = LAContext()
-        newContext.touchIDAuthenticationAllowableReuseDuration = duration
-        newContext.localizedCancelTitle = String(localized: .authContextRequestDenyButton)
-
-        let formatter = DateComponentsFormatter()
-        formatter.unitsStyle = .spellOut
-        formatter.allowedUnits = [.hour, .minute, .day]
-        let durationString = formatter.string(from: duration)!
-        newContext.localizedReason = String(localized: .authContextPersistForDuration(secretName: secret.name, duration: durationString))
-        laContext = newContext
-    }
-
-    init<SecretType: Secret>(secret: SecretType, requests: Set<SignatureRequest>) {
-        self.secret = AnySecret(secret)
-        if requests.count == 1 {
-            self.validity = .exclusive(requests.first!.id)
-        } else {
-            self.validity = .requestIDs(Set(requests.map(\.id)))
-        }
-        if secret.authenticationRequirement.required {
+        ids = Set(requests.map(\.id))
+        if secret.authenticationRequirement.required || force {
             let newContext = LAContext()
             newContext.localizedCancelTitle = String(localized: .authContextRequestDenyButton)
             let appName = requests.first!.provenance.origin.displayName
@@ -64,14 +38,7 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
 
     /// A boolean describing whether or not the context is still valid.
     public func valid(for request: SignatureRequest) -> Bool {
-        switch validity {
-        case .time(let monotonicExpiration):
-            clock_gettime_nsec_np(CLOCK_MONOTONIC) < monotonicExpiration
-        case .requestIDs(let set):
-            set.contains(request.id)
-        case .exclusive(let id):
-            id == request.id
-        }
+        ids.contains(request.id)
     }
 
     public func evaluate(requireBiometrics: Bool) async throws -> Bool {
@@ -100,149 +67,431 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
     var batchableRequests: [[SignatureRequest]] { get }
     func setPendingRequestHandler(_ handler: @escaping () async throws -> Void)
     func authenticatedContext(for request: SignatureRequest, context: any AuthenticationContextProtocol) async throws -> (any AuthenticationContextProtocol)?
-    func persistAuthentication<SecretType: Secret>(secret: SecretType, forDuration duration: TimeInterval) async throws
+    func cancelPending()
     func requestAuthentication(for requests: Set<SignatureRequest>) async throws
 }
 
 @Observable @MainActor public class AuthenticationHandler: AuthenticationHandlerProtocol {
 
-    private var authenticatedContexts: [AnySecret: AuthenticationContext] = [:]
-    private var waitingRequests: Set<SignatureRequest> = []
-    private var activeTask: Task<Bool, any Error>?
-    private var activeContext: (any AuthenticationContextProtocol)?
+    public struct Grant: Identifiable {
+        public let id: UUID
+        public let rule: AuthorizationRule
+        public var uses: Int
+        public var lastUse: Date?
+        var expiry: ContinuousClock.Instant
+        let context: any AuthenticationContextProtocol
+        public var remaining: Int { max(0, Int(ContinuousClock.now.duration(to: expiry).components.seconds)) }
+    }
 
-    private var lastBatchAuthPresentation: Set<SignatureRequest>?
+    public struct Event: Identifiable {
+        public let id = UUID()
+        public let date = Date()
+        public let rule: AuthorizationRule
+        public let result: String
+    }
+
+    public private(set) var rules: [AuthorizationRule] = []
+    public private(set) var activity: [Event] = []
+    public private(set) var grants: [AuthorizationScope: Grant] = [:]
+    public private(set) var policyError: String?
+    public var policyUnavailable: Bool { policyError != nil }
+
+    private func failPolicy(_ error: any Error) {
+        policyError = (error as? PolicyFailure ?? .invalid).localizedDescription
+    }
+    public private(set) var generation = UUID()
+    public var challenge: (@MainActor (AnySecret, LAContext, String) async throws -> Bool?)?
+    public var onSuccess: (@MainActor (AuthorizationRule, Bool) -> Void)?
+    public var onInvalidate: (@MainActor (LAContext) -> Void)?
+    public var sessionActive: @MainActor () -> Bool = { true }
+    public var onLock: (@MainActor () -> Void)?
+    public private(set) var confirmations = 0
+    public private(set) var uses = 0
+    public private(set) var reuses = 0
+    private var policy: AuthorizationStore?
+    private var policyData: Data?
+    private let batchThreshold: @MainActor () -> Int?
     private var presentPendingAuth: (() async throws -> Void)?
-    private let logger = Logger(subsystem: "com.maxgoedjen.secretive.secretagent", category: "AuthenticationHandler")
-    private let settingsStore: SettingsStore
+    private var activeContext: (any AuthenticationContextProtocol)?
+    private var activeTask: Task<Bool, any Error>?
+    private var batchActive = false
+    private var reviewing = false
+    private var reviewTask: Task<Bool, any Error>?
+    private var reviewContext: LAContext?
+    private var changing: LAContext?
+    private var waitingRequests: Set<SignatureRequest> = []
+    private var approved: [UUID: AuthenticationContext] = [:]
+    private var flights: [AuthorizationScope: (UUID, any AuthenticationContextProtocol, Task<Bool, any Error>)] = [:]
 
-    public init(settingsStore: SettingsStore) {
-        self.settingsStore = settingsStore
+    private var approvalTimeout = Duration.seconds(120)
+    private var now: @MainActor () -> ContinuousClock.Instant = { .now }
+
+    public convenience init(settingsStore: SettingsStore) {
+        self.init(settingsStore: settingsStore, policyStorage: PolicyFiles())
+    }
+
+    init(settingsStore: SettingsStore, policyStorage: any PolicyStorage) {
+        batchThreshold = {
+            settingsStore.multipleRequestScreenEnabled ? max(2, settingsStore.multipleRequestScreenCountThreshold) : nil
+        }
+        let store = AuthorizationStore(storage: policyStorage)
+        policy = store
+        do { (policyData, rules) = try store.load() }
+        catch { failPolicy(error) }
+    }
+
+    init(settingsStore _: SettingsStore, testing rules: [AuthorizationRule], testBatchThreshold: Int? = 2,
+         approvalTimeout: Duration = .seconds(120), now: @escaping @MainActor () -> ContinuousClock.Instant = { .now }) {
+        self.approvalTimeout = approvalTimeout
+        self.now = now
+        batchThreshold = { testBatchThreshold }
+        self.rules = rules
     }
 
     public func setPendingRequestHandler(_ handler: @escaping () async throws -> Void) {
-        self.presentPendingAuth = handler
+        presentPendingAuth = handler
+    }
+
+    public func retryPolicy() {
+        guard let policy, policyUnavailable, changing == nil else { return }
+        lock()
+        do {
+            (policyData, rules) = try policy.load()
+            policyError = nil
+        } catch { failPolicy(error) }
+    }
+
+    public func update(_ rule: AuthorizationRule?, remove: Bool = false) async throws {
+        guard let policy, sessionActive(), changing == nil else { throw PolicyFailure.unavailable }
+        if rule != nil { try checkPolicy() }
+        let oldAnchor = try policy.storage.read()
+        guard rule == nil || oldAnchor == policyData else { throw PolicyFailure.stale }
+        lock()
+        let before = generation
+        var updated = rules
+        let reason: String
+        if let rule {
+            guard !policyUnavailable, rule.valid else { throw PolicyFailure.invalid }
+            updated.removeAll { $0.id == rule.id }
+            if !remove { updated.append(rule) }
+            let action = remove ? "移除规则" : (rule.denied ? "拒绝" : (rule.minutes == 0 ? "逐次确认" : "允许 \(rule.minutes) 分钟"))
+            reason = "\(action) · \(rule.app) · \(rule.key) · \(rule.scope.operation)"
+        } else {
+            guard policyUnavailable else { throw PolicyFailure.invalid }
+            updated = []
+            reason = "初始化或重建本机授权策略，清除原有规则，默认逐次确认"
+        }
+        let context = LAContext()
+        changing = context
+        defer {
+            if changing === context {
+                changing = nil
+                context.invalidate()
+            }
+        }
+        guard try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason),
+              generation == before, sessionActive(), !Task.isCancelled else { throw PolicyFailure.stale }
+        do {
+            if rule != nil {
+                guard try policy.load().0 == oldAnchor else { throw PolicyFailure.stale }
+            }
+            policyData = try policy.save(updated, replacing: oldAnchor, reset: rule == nil)
+            rules = updated
+            policyError = nil
+        } catch {
+            failPolicy(error)
+            throw error
+        }
+    }
+
+    private func invalidate(_ context: LAContext?) {
+        guard let context else { return }
+        context.invalidate()
+        onInvalidate?(context)
+    }
+
+    func release(_ context: (any AuthenticationContextProtocol)?, for request: SignatureRequest) {
+        guard let context = context as? AuthenticationContext,
+              grants[AuthorizationScope(request)]?.context.laContext !== context.laContext,
+              context.finish(request) else { return }
+        invalidate(context.laContext)
+    }
+
+    public func revoke(_ scope: AuthorizationScope) {
+        if let grant = grants.removeValue(forKey: scope) { invalidate(grant.context.laContext) }
+        if let flight = flights.removeValue(forKey: scope) {
+            flight.2.cancel()
+            invalidate(flight.1.laContext)
+        }
+    }
+
+    public func expire() {
+        for (scope, grant) in grants where grant.expiry <= now() { revoke(scope) }
+    }
+
+    public func lock() {
+        generation = UUID()
+        changing?.invalidate()
+        changing = nil
+        confirmations = 0
+        uses = 0
+        reuses = 0
+        for scope in Set(grants.keys).union(flights.keys) { revoke(scope) }
+        cancelPending()
+        activity.removeAll()
+        onLock?()
+    }
+
+    public func cancelPending() {
+        activeTask?.cancel()
+        invalidate(activeContext?.laContext)
+        reviewTask?.cancel()
+        invalidate(reviewContext)
+        var invalidated = Set<ObjectIdentifier>()
+        for context in approved.values where invalidated.insert(ObjectIdentifier(context)).inserted {
+            invalidate(context.laContext)
+        }
+        approved.removeAll()
+        waitingRequests.removeAll()
+        batchActive = false
+    }
+
+    private func checkPolicy() throws {
+        guard sessionActive() else {
+            lock()
+            throw PolicyFailure.locked
+        }
+        guard changing == nil else { throw PolicyFailure.unavailable }
+        guard let policy else { return }
+        guard !policyUnavailable else { throw PolicyFailure.unavailable }
+        do {
+            let (data, _) = try policy.load()
+            guard data == policyData else { throw PolicyFailure.stale }
+        } catch {
+            failPolicy(error)
+            lock()
+            throw error
+        }
+    }
+
+    private func rule(for request: SignatureRequest) -> AuthorizationRule {
+        var candidate = AuthorizationRule(request)
+        if let saved = rules.first(where: { $0.scope == candidate.scope }) {
+            candidate.denied = saved.denied
+            candidate.minutes = saved.minutes
+            candidate.notices = saved.notices
+        }
+        return candidate
+    }
+
+    private func record(_ rule: AuthorizationRule, _ result: String) {
+        activity.insert(Event(rule: rule, result: result), at: 0)
+        if activity.count > 100 { activity.removeLast() }
+    }
+
+    private func evaluation(_ context: any AuthenticationContextProtocol, request: SignatureRequest,
+                            rule: AuthorizationRule, deadline: ContinuousClock.Instant? = nil) -> Task<Bool, any Error> {
+        let end = deadline ?? ContinuousClock.now.advanced(by: approvalTimeout)
+        let operation = Task {
+            let accepted = try await self.evaluate(context, request: request, rule: rule)
+            try Task.checkCancellation()
+            return accepted && .now < end
+        }
+        let timer = Task {
+            do { try await Task.sleep(until: end, clock: .continuous) } catch { return }
+            operation.cancel()
+            self.invalidate(context.laContext)
+        }
+        return Task {
+            defer { timer.cancel() }
+            return try await withTaskCancellationHandler {
+                try await operation.value
+            } onCancel: {
+                operation.cancel()
+            }
+        }
+    }
+
+    private func evaluate(_ context: any AuthenticationContextProtocol, request: SignatureRequest,
+                          rule: AuthorizationRule) async throws -> Bool {
+        try Task.checkCancellation()
+        confirmations += 1
+        if let la = context.laContext {
+            let suffix = rule.minutes == 0 ? "本次" : "\(rule.minutes) 分钟 · 预计至 \(Date.now.addingTimeInterval(Double(rule.minutes * 60)).formatted(date: .omitted, time: .shortened))"
+            let scope = rule.scope
+            let source = scope.restrictionReason.map { "\(rule.app)（\($0)）" } ?? rule.app
+            la.localizedReason = "\(source) · \(rule.key) …\(scope.fingerprint.suffix(10)) · \(scope.operation) · \(suffix)"
+            if let answer = try await challenge?(request.secret, la, la.localizedReason) { return answer }
+        }
+        return try await context.evaluate(requireBiometrics: request.secret.authenticationRequirement == .biometryCurrent)
     }
 
     public func authenticatedContext(for request: SignatureRequest, context: any AuthenticationContextProtocol) async throws -> (any AuthenticationContextProtocol)? {
-        if request.secret.authenticationRequirement.required {
-            // Slow path, will block caller until authenticated (either directly or via a pending requests view).
-            return try await waitForAuthentication(for: request, context: context)
-        } else {
-            // Fast path, no blocking/enqueing required
-            return context
+        try checkPolicy()
+        try Task.checkCancellation()
+        expire()
+        let rule = rule(for: request)
+        let scope = rule.scope
+        if rule.denied || (!scope.reusable && rules.contains(where: { $0.denied && $0.scope.keyID == scope.keyID })) {
+            record(rule, "策略拒绝")
+            throw PolicyFailure.denied
         }
+        if !request.secret.authenticationRequirement.required && rule.minutes == 0 { return context }
+        let start = generation
+        do {
+            if scope.reusable, rule.minutes > 0 {
+                if let grant = grants[scope] { return grant.context }
+                if flights[scope] == nil {
+                    let task = evaluation(context, request: request, rule: rule)
+                    flights[scope] = (UUID(), context, task)
+                }
+                guard let flight = flights[scope] else { throw CancellationError() }
+                let accepted: Bool
+                do {
+                    accepted = try await withTaskCancellationHandler {
+                        try await flight.2.value
+                    } onCancel: {
+                        Task { @MainActor in
+                            if self.flights[scope]?.0 == flight.0 { self.revoke(scope) }
+                        }
+                    }
+                    try Task.checkCancellation()
+                }
+                catch {
+                    if flights[scope]?.0 == flight.0 { revoke(scope) }
+                    throw error
+                }
+                guard accepted else {
+                    if flights[scope]?.0 == flight.0 { revoke(scope) }
+                    throw CancellationError()
+                }
+                guard generation == start, flights[scope]?.0 == flight.0 || grants[scope]?.id == flight.0
+                else { throw CancellationError() }
+                if flights[scope]?.0 == flight.0 {
+                    flights[scope] = nil
+                    grants[scope] = Grant(id: flight.0, rule: rule, uses: 0,
+                                          expiry: now().advanced(by: .seconds(30)), context: flight.1)
+                }
+                return flight.1
+            }
+            return try await waitForAuthentication(for: request, context: context)
+        } catch {
+            if start == generation { record(rule, "未批准") }
+            throw error
+        }
+    }
+
+    func context(for request: SignatureRequest) -> AuthenticationContext {
+        AuthenticationContext(secret: request.secret, requests: [request], force: rule(for: request).minutes > 0)
+    }
+
+    func validate(_ request: SignatureRequest, context: (any AuthenticationContextProtocol)?, generation: UUID) throws {
+        try Task.checkCancellation()
+        try checkPolicy()
+        guard generation == self.generation, let context else { throw CancellationError() }
+        if context.valid(for: request), rule(for: request).minutes == 0 { return }
+        let scope = AuthorizationScope(request)
+        guard let grant = grants[scope], grant.expiry > now(),
+              grant.context.laContext === context.laContext else { throw CancellationError() }
+    }
+
+    func signed(_ request: SignatureRequest) {
+        let rule = rule(for: request)
+        var reused = false
+        if var grant = grants[rule.scope] {
+            reused = grant.uses > 0
+            if !reused { grant.expiry = now().advanced(by: .seconds(60 * rule.minutes)) }
+            grant.uses += 1
+            grant.lastUse = Date()
+            grants[rule.scope] = grant
+        }
+        uses += 1
+        if reused { reuses += 1 }
+        record(rule, reused ? "复用授权" : (rule.scope.reusable ? "签名成功" : "逐次签名"))
+        onSuccess?(rule, reused)
+    }
+
+    func failed(_ request: SignatureRequest, context: (any AuthenticationContextProtocol)?) {
+        let scope = AuthorizationScope(request)
+        if let grant = grants[scope], grant.uses == 0, grant.context.laContext === context?.laContext { revoke(scope) }
     }
 
     func waitForAuthentication(for request: SignatureRequest, context: any AuthenticationContextProtocol) async throws -> any AuthenticationContextProtocol {
-        logger.log("Entering waitForAuthentication for \(request.id)")
-        if let existing = existingAuthenticationContext(for: request) {
-            logger.log("Short circuiting wait, existing valid context already exists.")
-            return existing
-        }
         waitingRequests.insert(request)
-        logger.log("Waiting for authentication for \(request.id)")
         defer {
-            logger.log("Removed hold for \(request.id)")
             waitingRequests.remove(request)
+            if let abandoned = approved.removeValue(forKey: request.id) { release(abandoned, for: request) }
+            if waitingRequests.isEmpty { batchActive = false }
         }
-
-        if settingsStore.multipleRequestScreenEnabled && waitingRequests.count >= settingsStore.multipleRequestScreenCountThreshold {
-            return try await waitUntilRequestActedOn(request)
-        } else {
-            while activeTask != nil {
-                try await Task.sleep(for: .milliseconds(100))
-            }
-            if waitingRequests.count >= settingsStore.multipleRequestScreenCountThreshold {
-                // Spin until we're unblocked either by the cancellation of the request or action via the multiple view.
-                while waitingRequests.contains(request) {
-                    if let response = existingAuthenticationContext(for: request) {
-                        return response
-                    }
-                    try await Task.sleep(for: .milliseconds(100))
-                }
-                // If we're no longer waiting and no existing auth context is returned, the user canceled.
-                throw CancellationError()
-            }
-        }
-
-        // Hold onto the task and context so we can cancel them when presenting pending.
-        activeContext = context
-        let currentTask = Task<Bool, any Error> {
-            logger.log("Beginning individual auth prompt")
-            let result = (try? await context.evaluate(requireBiometrics: request.secret.authenticationRequirement == .biometryCurrent)) ?? false
-            logger.log("Ended individual auth prompt")
-            return result
-        }
-        activeTask = currentTask
-        let result = try await currentTask.value
-        activeTask = nil
-        activeContext = nil
-        if result == false && currentTask.isCancelled == false {
-            waitingRequests.remove(request)
-            throw CancellationError()
-        } else if currentTask.isCancelled {
-            return try await waitUntilRequestActedOn(request)
-        }
-        return context
-    }
-
-    func waitUntilRequestActedOn(_ request: SignatureRequest) async throws -> any AuthenticationContextProtocol {
-        logger.log("Auth prompt was cancelled, waiting for explicit auth")
-        // At this point, we essentially just block the task until either the request has been authenticated "externally" via the pending view.
-        while waitingRequests.contains(request) {
-            if waitingRequests != lastBatchAuthPresentation && waitingRequests.count >= settingsStore.multipleRequestScreenCountThreshold {
-                // If we're about to present a batch, we cancel the individual auth prompt, and show the batch one.
-                logger.log("Multiple pending requests exist, cancelling existing auth prompt")
+        let deadline = ContinuousClock.now.advanced(by: approvalTimeout)
+        let threshold = batchThreshold()
+        while waitingRequests.contains(request), ContinuousClock.now < deadline {
+            try Task.checkCancellation()
+            if let approval = approved.removeValue(forKey: request.id) { return approval }
+            if !batchActive, let threshold, waitingRequests.count >= threshold,
+               let presentPendingAuth {
+                batchActive = true
                 activeTask?.cancel()
-                lastBatchAuthPresentation = waitingRequests
-                logger.log("Requesting pending requests presentation")
-                try await presentPendingAuth?()
-                await activeContext?.cancel()
-                logger.log("Requested pending requests presentation")
+                let previous = activeContext
+                await previous?.cancel()
+                do { try await presentPendingAuth() }
+                catch {
+                    cancelPending()
+                    throw error
+                }
             }
-            if let preauthenticated = existingAuthenticationContext(for: request) {
-                logger.log("Explicit auth context found")
-                return preauthenticated
+            if batchActive || activeTask != nil {
+                try await Task.sleep(for: .milliseconds(40))
+                continue
             }
-            try await Task.sleep(for: .milliseconds(100))
+            activeContext = context
+            let task = evaluation(context, request: request, rule: rule(for: request), deadline: deadline)
+            activeTask = task
+            let success = await withTaskCancellationHandler {
+                (try? await task.value) == true
+            } onCancel: {
+                task.cancel()
+                Task { @MainActor in context.laContext?.invalidate() }
+            }
+            activeContext = nil
+            activeTask = nil
+            if task.isCancelled && batchActive { continue }
+            guard success, !task.isCancelled, waitingRequests.contains(request) else { throw CancellationError() }
+            return context
         }
         throw CancellationError()
-
     }
 
     public var batchableRequests: [[SignatureRequest]] {
-        waitingRequests.reduce(into: [:]) { partialResult, next in
-            partialResult[next.batchID, default: []].append(next)
-        }
-        .values
-        .map { $0.sorted() }
+        let pending = waitingRequests.filter { approved[$0.id] == nil }
+        return Dictionary(grouping: pending) { request in
+            let scope = AuthorizationScope(request)
+            return Batch(scope: scope, unique: scope.reusable ? nil : request.id)
+        }.values.map { $0.sorted() }
     }
 
-    private func existingAuthenticationContext(for request: SignatureRequest) -> (any AuthenticationContextProtocol)? {
-        guard let authenticated = authenticatedContexts[request.secret], authenticated.valid(for: request) else { return nil }
-        return authenticated
-    }
-
-    public func persistAuthentication<SecretType: Secret>(secret: SecretType, forDuration duration: TimeInterval) async throws {
-        let context = AuthenticationContext(secret: secret, duration: duration)
-        let success = try await context.evaluate(requireBiometrics: secret.authenticationRequirement == .biometryCurrent)
-        guard success else { return }
-        authenticatedContexts[AnySecret(secret)] = context
+    private struct Batch: Hashable {
+        let scope: AuthorizationScope
+        let unique: UUID?
     }
 
     public func requestAuthentication(for requests: Set<SignatureRequest>) async throws {
-        activeTask?.cancel()
-        guard let first = requests.first else { return }
+        try checkPolicy()
+        guard !reviewing, batchActive, let first = requests.first,
+              batchableRequests.contains(where: { requests.isSubset(of: $0) }) else { throw PolicyFailure.invalid }
+        reviewing = true
+        defer { reviewing = false }
         let context = AuthenticationContext(secret: first.secret, requests: requests)
-        defer { waitingRequests.subtract(requests) }
-        let success = (try? await context.evaluate(requireBiometrics: first.secret.authenticationRequirement == .biometryCurrent)) ?? false
-        guard success else {
+        reviewContext = context.laContext
+        let task = evaluation(context, request: first, rule: rule(for: first))
+        reviewTask = task
+        defer { reviewContext = nil; reviewTask = nil }
+        let result = try? await task.value
+        guard result == true, requests.isSubset(of: waitingRequests) else {
+            invalidate(context.laContext)
+            waitingRequests.subtract(requests)
             return
         }
-        // Even single-use ones get stuffed into authenticatedContexts, so that it can unblock the response path.
-        authenticatedContexts[AnySecret(first.secret)] = context
+        for request in requests { approved[request.id] = context }
     }
-
 }
-

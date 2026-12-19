@@ -164,6 +164,8 @@ extension SecureEnclave {
         public func update(secret: Secret, name: String, attributes: Attributes) async throws {
             let updateQuery = KeychainDictionary([
                 kSecClass: Constants.keyClass,
+                kSecAttrService: Constants.keyTag,
+                kSecUseDataProtectionKeychain: true,
                 kSecAttrAccount: secret.id,
             ])
 
@@ -207,17 +209,12 @@ extension SecureEnclave.Store {
 
     /// Loads all secrets from the store.
     @MainActor private func loadSecrets() {
-        let queryAttributes = KeychainDictionary([
+        guard let typed = try? PasswordItemReader.rows(matching: [
             kSecClass: Constants.keyClass,
             kSecAttrService: Constants.keyTag,
             kSecUseDataProtectionKeychain: true,
-            kSecReturnData: true,
-            kSecMatchLimit: kSecMatchLimitAll,
-            kSecReturnAttributes: true
-            ])
-        var untyped: CFTypeRef?
-        unsafe SecItemCopyMatching(queryAttributes, &untyped)
-        guard let typed = untyped as? [[CFString: Any]] else { return }
+            kSecAttrSynchronizable: false
+        ]) else { return }
         let wrapped: [SecureEnclave.Secret] = typed.compactMap {
             do {
                 let name = $0[kSecAttrLabel] as? String ?? String(localized: "unnamed_secret")
@@ -226,7 +223,7 @@ extension SecureEnclave.Store {
                     throw MissingAttributesError()
                 }
                 let attributes = try JSONDecoder().decode(Attributes.self, from: attributesData)
-                let keyData = $0[kSecValueData] as! Data
+                guard let keyData = $0[kSecValueData] as? Data else { throw MissingAttributesError() }
                 let publicKey: Data
                 switch attributes.keyType {
                 case .ecdsa256:
@@ -293,7 +290,7 @@ extension SecureEnclave.Store {
 
     enum Constants {
         static let keyClass = kSecClassGenericPassword as String
-        static let keyTag = "com.maxgoedjen.secretive.secureenclave.key"
+        static let keyTag = "app.kcssh.hardware"
         static let notificationToken = UUID().uuidString
     }
     

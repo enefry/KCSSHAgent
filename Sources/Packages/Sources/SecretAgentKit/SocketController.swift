@@ -1,146 +1,135 @@
 import Foundation
-import OSLog
 import SecretKit
 
-/// A controller that manages socket configuration and request dispatching.
-public struct SocketController {
+/// A stream read may contain part of a frame or several frames.
+struct SSHFrames {
+    private var bytes = Data()
 
-    /// A stream of Sessions. Each session represents one connection to a class communicating with the socket. Multiple Sessions may be active simultaneously.
-    public let sessions: AsyncStream<Session>
-
-    /// A continuation to create new sessions.
-    private let sessionsContinuation: AsyncStream<Session>.Continuation
-
-    /// The active SocketPort. Must be retained to be kept valid.
-    private let port: SocketPort
-
-    /// The FileHandle for the main socket.
-    private let fileHandle: FileHandle
-    
-    /// Logger for the socket controller.
-    private let logger = Logger(subsystem: "com.maxgoedjen.secretive.secretagent", category: "SocketController")
-
-    /// Tracer which determines who originates a socket connection.
-    private let requestTracer = SigningRequestTracer()
-
-    /// Initializes a socket controller with a specified path.
-    /// - Parameter path: The path to use as a socket.
-    public init(path: String) {
-        (sessions, sessionsContinuation) = AsyncStream<Session>.makeStream()
-        logger.debug("Socket controller setting up at \(path)")
-        if let _ = try? FileManager.default.removeItem(atPath: path) {
-            logger.debug("Socket controller removed existing socket")
+    mutating func append(_ input: Data) throws -> [Data] {
+        bytes.append(input)
+        var messages = [Data]()
+        var offset = 0
+        while bytes.count - offset >= 4 {
+            let size = bytes[offset..<(offset + 4)].reduce(0) { ($0 << 8) | Int($1) }
+            guard (1...262_144).contains(size), messages.count < 32 else { throw SocketFailure.invalid }
+            guard bytes.count - offset >= size + 4 else { break }
+            messages.append(Data(bytes[offset..<(offset + 4 + size)]))
+            offset += 4 + size
         }
-        let exists = FileManager.default.fileExists(atPath: path)
-        assert(!exists)
-        logger.debug("Socket controller path is clear")
-        port = SocketPort(path: path)
-        fileHandle = FileHandle(fileDescriptor: port.socket, closeOnDealloc: true)
-        Task { @MainActor [fileHandle, sessionsContinuation, logger] in
-            // Create the sequence before triggering the notification to
-            // ensure it will not be missed.
-            let connectionAcceptedNotifications = NotificationCenter.default.notifications(named: .NSFileHandleConnectionAccepted, object: fileHandle)
-
-            fileHandle.acceptConnectionInBackgroundAndNotify()
-
-            for await notification in connectionAcceptedNotifications {
-                logger.debug("Socket controller accepted connection")
-                guard let new = notification.userInfo?[NSFileHandleNotificationFileHandleItem] as? FileHandle else { continue }
-                let session = Session(fileHandle: new)
-                sessionsContinuation.yield(session)
-                fileHandle.acceptConnectionInBackgroundAndNotify()
-            }
-        }
-        logger.debug("Socket listening at \(path)")
+        if offset > 0 { bytes = Data(bytes.dropFirst(offset)) }
+        return messages
     }
-
 }
 
-extension SocketController {
-    
-    /// A session represents a connection that has been established between the two ends of the socket.
-    public struct Session: Sendable {
-        
-        /// Data received by the socket.
+enum SocketFailure: Error { case invalid, closed }
+
+@MainActor public final class SocketController {
+    public let sessions: AsyncStream<Session>
+    private let port: SocketPort
+    private var listener: Task<Void, Never>?
+
+    public init(path: String) throws {
+        var addr = sockaddr_un()
+        let length = path.utf8.count
+        guard length < MemoryLayout.size(ofValue: addr.sun_path), !path.utf8.contains(0) else {
+            throw SocketFailure.invalid
+        }
+        if let existing = try? FileManager.default.attributesOfItem(atPath: path) {
+            guard existing[.type] as? FileAttributeType == .typeSocket,
+                  (existing[.ownerAccountID] as? NSNumber)?.uint32Value == getuid() else { throw SocketFailure.invalid }
+            try FileManager.default.removeItem(atPath: path)
+        }
+        withUnsafeMutableBytes(of: &addr.sun_path) { bytes in unsafe bytes.copyBytes(from: path.utf8) }
+        addr.sun_family = sa_family_t(AF_UNIX)
+        addr.sun_len = UInt8(MemoryLayout<sockaddr_un>.size - MemoryLayout.size(ofValue: addr.sun_path) + length)
+        let data = unsafe Data(bytes: &addr, count: MemoryLayout<sockaddr_un>.size)
+        guard let port = SocketPort(protocolFamily: AF_UNIX, socketType: SOCK_STREAM, protocol: 0, address: data)
+        else { throw SocketFailure.invalid }
+        self.port = port
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
+        let handle = FileHandle(fileDescriptor: port.socket, closeOnDealloc: false)
+        let continuation: AsyncStream<Session>.Continuation
+        (sessions, continuation) = AsyncStream.makeStream(bufferingPolicy: .bufferingOldest(32))
+        listener = Task {
+            defer { continuation.finish() }
+            let events = NotificationCenter.default.notifications(named: .NSFileHandleConnectionAccepted, object: handle)
+            handle.acceptConnectionInBackgroundAndNotify()
+            for await notification in events {
+                defer { handle.acceptConnectionInBackgroundAndNotify() }
+                guard let file = notification.userInfo?[NSFileHandleNotificationFileHandleItem] as? FileHandle else { continue }
+                var user: uid_t = 0
+                var group: gid_t = 0
+                var value: Int32 = 1
+                guard unsafe getpeereid(file.fileDescriptor, &user, &group) == 0, user == geteuid(),
+                      unsafe setsockopt(file.fileDescriptor, SOL_SOCKET, SO_NOSIGPIPE, &value,
+                                        socklen_t(MemoryLayout<Int32>.size)) == 0 else {
+                    try? file.close()
+                    continue
+                }
+                let session = Session(fileHandle: file)
+                if case .enqueued = continuation.yield(session) { continue }
+                session.close()
+            }
+        }
+    }
+
+    deinit { listener?.cancel() }
+
+    @MainActor public final class Session {
         public let messages: AsyncStream<Data>
-
-        /// The provenance of the process that established the session.
         public let provenance: SigningRequestProvenance
-        
-        /// A FileHandle used to communicate with the socket.
+        public var onClose: (() -> Void)?
         private let fileHandle: FileHandle
+        private let continuation: AsyncStream<Data>.Continuation
+        private var reader: Task<Void, Never>?
+        private var closed = false
 
-        /// A continuation for issuing new messages.
-        private let messagesContinuation: AsyncStream<Data>.Continuation
-
-        /// A logger for the session.
-        private let logger = Logger(subsystem: "com.maxgoedjen.secretive.secretagent", category: "Session")
-        
-        /// Initializes a new Session.
-        /// - Parameter fileHandle: The FileHandle used to communicate with the socket.
         init(fileHandle: FileHandle) {
             self.fileHandle = fileHandle
             provenance = SigningRequestTracer().provenance(from: fileHandle)
-            (messages, messagesContinuation) = AsyncStream.makeStream()
-            Task { @MainActor [messagesContinuation, logger] in
-                // Create the sequence before triggering the notification to
-                // ensure it will not be missed.
-                let dataAvailableNotifications = NotificationCenter.default.notifications(named: .NSFileHandleDataAvailable, object: fileHandle)
-
+            (messages, continuation) = AsyncStream.makeStream(bufferingPolicy: .bufferingOldest(32))
+            reader = Task { [weak self] in
+                let events = NotificationCenter.default.notifications(named: .NSFileHandleDataAvailable, object: fileHandle)
                 fileHandle.waitForDataInBackgroundAndNotify()
-
-                for await _ in dataAvailableNotifications {
+                var buffer = SSHFrames()
+                defer { self?.close() }
+                for await _ in events {
+                    guard let self, !self.closed else { return }
                     let data = fileHandle.availableData
-                    guard !data.isEmpty else {
-                        logger.debug("Socket controller received empty data, ending continuation.")
-                        messagesContinuation.finish()
-                        try? fileHandle.close()
-                        return
+                    guard !data.isEmpty, let frames = try? buffer.append(data) else { return }
+                    for frame in frames {
+                        guard case .enqueued = self.continuation.yield(frame) else { return }
                     }
-                    messagesContinuation.yield(data)
-                    logger.debug("Socket controller yielded data.")
+                    fileHandle.waitForDataInBackgroundAndNotify()
                 }
             }
         }
-        
-        /// Writes new data to the socket.
-        /// - Parameter data: The data to write.
-        @MainActor public func write(_ data: Data) throws {
-          try fileHandle.write(contentsOf: data)
-          fileHandle.waitForDataInBackgroundAndNotify()
-        }
-        
-        /// Closes the socket and cleans up resources.
-        public func close() throws {
-            logger.debug("Session closed.")
-            messagesContinuation.finish()
-            try fileHandle.close()
+
+        public func connected() -> Bool {
+            guard !closed else { return false }
+            return provenance.chain == SigningRequestTracer().provenance(from: fileHandle).chain
         }
 
-    }
-
-}
-
-private extension SocketPort {
-
-    convenience init(path: String) {
-        var addr = sockaddr_un()
-
-        let length = withUnsafeMutablePointer(to: &addr.sun_path.0) { pointer in
-            path.withCString { cstring in
-                let len = unsafe strlen(cstring)
-                unsafe strncpy(pointer, cstring, len)
-                return len
+        public func write(_ data: Data) throws {
+            guard !closed else { throw SocketFailure.closed }
+            // Do not block revocation or the main runloop on a slow client.
+            let sent = unsafe data.withUnsafeBytes { buffer in
+                unsafe Darwin.send(fileHandle.fileDescriptor, buffer.baseAddress, buffer.count, MSG_DONTWAIT)
+            }
+            guard sent == data.count else {
+                close()
+                throw SocketFailure.closed
             }
         }
-        // This doesn't seem to be _strictly_ neccessary with SocketPort.
-        // but just for good form.
-        addr.sun_family = sa_family_t(AF_UNIX)
-        // This mirrors the SUN_LEN macro format.
-        addr.sun_len = UInt8(MemoryLayout<sockaddr_un>.size - MemoryLayout.size(ofValue: addr.sun_path) + length)
 
-        let data = unsafe Data(bytes: &addr, count: MemoryLayout<sockaddr_un>.size)
-        self.init(protocolFamily: AF_UNIX, socketType: SOCK_STREAM, protocol: 0, address: data)!
+        public func close() {
+            guard !closed else { return }
+            closed = true
+            reader?.cancel()
+            continuation.finish()
+            try? fileHandle.close()
+            onClose?()
+            onClose = nil
+        }
     }
-
 }

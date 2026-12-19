@@ -60,9 +60,11 @@ extension SSHAgent {
 
         public struct SignatureRequestContext: Sendable, Codable {
             public let keyBlob: Data
+            public let isCertificate: Bool
             public let dataToSign: SignaturePayload
 
-            public init(keyBlob: Data, dataToSign: SignaturePayload) {
+            public init(keyBlob: Data, dataToSign: SignaturePayload, isCertificate: Bool = false) {
+                self.isCertificate = isCertificate
                 self.keyBlob = keyBlob
                 self.dataToSign = dataToSign
             }
@@ -95,14 +97,16 @@ extension SSHAgent {
                         public let publicKeyAlgorithm: String
                         public let publicKey: Data
                         public let hostKey: Data
+                        public let sessionID: Data
 
                         public init(
                             username: String,
                             hasSignature: Bool,
                             publicKeyAlgorithm: String,
                             publicKey: Data,
-                            hostKey: Data
+                            hostKey: Data, sessionID: Data = Data()
                         ) {
+                            self.sessionID = sessionID
                             self.username = username
                             self.hasSignature = hasSignature
                             self.publicKeyAlgorithm = publicKeyAlgorithm

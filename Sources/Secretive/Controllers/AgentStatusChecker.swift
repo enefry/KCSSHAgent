@@ -107,3 +107,16 @@ extension URL {
     }
 
 }
+
+/// This presentation request never carries data or triggers authentication.
+@MainActor enum VaultLauncher {
+    static func open() async throws {
+        let url = Bundle.main.bundleURL.appending(path: "Contents/Library/LoginItems/SecretAgent.app")
+        let config = NSWorkspace.OpenConfiguration()
+        config.arguments = ["--show-vault"]
+        config.activates = true
+        _ = try await NSWorkspace.shared.openApplication(at: url, configuration: config)
+        DistributedNotificationCenter.default().postNotificationName(.init(Bundle.agentBundleID + ".showVault"),
+                                                                    object: nil, userInfo: nil, deliverImmediately: true)
+    }
+}

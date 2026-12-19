@@ -47,7 +47,7 @@ echo "Setting team ID to $TEAM_ID"
 
 echo "// This file was automatically generated, do not edit directly." > $TEAM_ID_FILE
 echo "" >> $TEAM_ID_FILE
-echo "SECRETIVE_BASE_BUNDLE_ID_OSS=${TEAM_ID}.com.example.Secretive" >> $TEAM_ID_FILE
+echo "SECRETIVE_BASE_BUNDLE_ID_OSS=app.kcssh" >> $TEAM_ID_FILE
 echo "SECRETIVE_DEVELOPMENT_TEAM_OSS=${TEAM_ID}" >> $TEAM_ID_FILE
 
 echo ""

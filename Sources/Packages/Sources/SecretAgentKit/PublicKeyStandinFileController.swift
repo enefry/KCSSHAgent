@@ -1,83 +1,58 @@
 import Foundation
-import OSLog
 import SecretKit
 import SSHProtocolKit
 import CertificateKit
 import Common
 
-/// Controller responsible for writing public keys to disk, so that they're easily accessible by scripts.
+/// Publishes verified public material only. Directory cleanup is restricted to generated filenames.
 public final class PublicKeyFileStoreController: Sendable {
-
-    private let logger = Logger(subsystem: "com.maxgoedjen.secretive.secretagent", category: "PublicKeyFileStoreController")
     private let publicKeysURL: URL
     private let certificatesURL: URL
     private let keyWriter = OpenSSHPublicKeyWriter()
 
-    /// Initializes a PublicKeyFileStoreController.
     public init(publicKeysURL: URL, certificatesURL: URL) {
         self.publicKeysURL = publicKeysURL
         self.certificatesURL = certificatesURL
     }
 
-    /// Writes out the keys specified to disk.
-    /// - Parameter secrets: The Secrets to generate keys for.
-    /// - Parameter clear: Whether or not any untracked files in the directory should be removed.
     public func generatePublicKeys(for secrets: [AnySecret], clear: Bool = false) throws {
-        logger.log("Writing public keys to disk")
-        if clear {
-            let validPaths = Set(secrets.map { URL.publicKeyPath(for: $0, in: publicKeysURL) })
-                .union(Set(secrets.map { legacySSHCertificatePath(for: $0) }))
-            let contentsOfDirectory = (try? FileManager.default.contentsOfDirectory(atPath: publicKeysURL.path())) ?? []
-            let fullPathContents = contentsOfDirectory.map { publicKeysURL.appending(path: $0).path() }
-
-            let untracked = Set(fullPathContents)
-                .subtracting(validPaths)
-            for path in untracked {
-                // string instead of fileURLWithPath since we're already using fileURL format.
-                try? FileManager.default.removeItem(at: URL(string: path)!)
-            }
+        var files = [String: Data]()
+        let grouped = Dictionary(grouping: secrets) { URL.publicKeyPath(for: $0, in: publicKeysURL) }
+        for (path, matches) in grouped where matches.count == 1 {
+            if let secret = matches.first { files[path] = Data((keyWriter.openSSHString(secret: secret) + "\n").utf8) }
         }
-        try? FileManager.default.createDirectory(at: publicKeysURL, withIntermediateDirectories: false, attributes: nil)
-        for secret in secrets {
-            let path = URL.publicKeyPath(for: secret, in: publicKeysURL)
-            let data = Data(keyWriter.openSSHString(secret: secret).utf8)
-            FileManager.default.createFile(atPath: path, contents: data, attributes: nil)
-        }
-        logger.log("Finished writing public keys")
+        try publish(files, directory: publicKeysURL, suffix: ".pub", clear: clear)
     }
 
-    /// Writes out the certificates specified to disk.
-    /// - Parameter certificates: The Secrets to generate keys for.
-    /// - Parameter clear: Whether or not any untracked files in the directory should be removed.
     public func generateCertificates(for certificates: [Certificate], clear: Bool = false) throws {
-        logger.log("Writing certificates to disk")
-        if clear {
-            let validPaths = Set(certificates.map { URL.certificatePath(for: $0.id, in: certificatesURL) })
-            let contentsOfDirectory = (try? FileManager.default.contentsOfDirectory(atPath: certificatesURL.path())) ?? []
-            let fullPathContents = contentsOfDirectory.map { certificatesURL.appending(path: $0).path() }
-
-            let untracked = Set(fullPathContents)
-                .subtracting(validPaths)
-            for path in untracked {
-                // string instead of fileURLWithPath since we're already using fileURL format.
-                try? FileManager.default.removeItem(at: URL(string: path)!)
-            }
-        }
-        try? FileManager.default.createDirectory(at: certificatesURL, withIntermediateDirectories: false, attributes: nil)
+        var files = [String: Data]()
         for certificate in certificates {
-            let path = URL.certificatePath(for: certificate.id, in: certificatesURL)
-            FileManager.default.createFile(atPath: path, contents: certificate.rawData, attributes: nil)
+            files[URL.certificatePath(for: certificate.id, in: certificatesURL)] = certificate.rawData
         }
-        logger.log("Finished writing certificates")
+        try publish(files, directory: certificatesURL, suffix: "-cert.pub", clear: clear)
     }
 
-    /// The path for a Secret's SSH Certificate public key.
-    /// - Parameter secret: The Secret to return the path for.
-    /// - Returns: The path to the SSH Certificate public key.
-    /// - Warning: This method returning a path does not imply that a key has a SSH certificates. This method only describes where it will be.
-    private func legacySSHCertificatePath<SecretType: Secret>(for secret: SecretType) -> String {
-        let minimalHex = keyWriter.openSSHMD5Fingerprint(secret: secret).replacingOccurrences(of: ":", with: "")
-        return publicKeysURL.appending(component: "\(minimalHex).pub").path()
+    private func publish(_ files: [String: Data], directory: URL, suffix: String, clear: Bool) throws {
+        let manager = FileManager.default
+        try manager.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let attributes = try directory.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+        guard attributes.isDirectory == true, attributes.isSymbolicLink != true else { throw CocoaError(.fileWriteNoPermission) }
+        for (path, data) in files {
+            let file = URL(filePath: path)
+            if manager.fileExists(atPath: path) {
+                let info = try file.resourceValues(forKeys: [.isSymbolicLinkKey, .isRegularFileKey])
+                guard info.isSymbolicLink != true, info.isRegularFile == true else { throw CocoaError(.fileWriteNoPermission) }
+            }
+            try data.write(to: file, options: .atomic)
+        }
+        guard clear else { return }
+        let entries = try manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+        for entry in entries where files[entry.path(percentEncoded: false)] == nil {
+            let name = entry.lastPathComponent
+            guard name.hasSuffix(suffix), name.count == 32 + suffix.count,
+                  name.prefix(32).allSatisfy(\.isHexDigit) else { continue }
+            let flags = try entry.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+            if flags.isRegularFile == true && flags.isSymbolicLink != true { try manager.removeItem(at: entry) }
+        }
     }
-
 }

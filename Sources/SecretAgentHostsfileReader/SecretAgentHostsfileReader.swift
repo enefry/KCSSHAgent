@@ -14,10 +14,7 @@ final class SecretAgentHostsfileReader: NSObject, XPCProtocol {
             let split = line.split(separator: " ").map(String.init)
             guard split.count == 3 else { continue }
             guard let decoded = Data(base64Encoded: split[2]) else { continue }
-            let reader = OpenSSHReader(data: decoded)
-            _ = try reader.readNextChunk()
-            let key = try reader.readNextChunk()
-            result[key] = split[0]
+            result[decoded] = split[0]
         }
         return result
     }

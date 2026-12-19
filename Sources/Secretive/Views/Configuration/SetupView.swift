@@ -10,11 +10,10 @@ struct SetupView: View {
     @State var buttonWidth: CGFloat?
 
     @State var installed = false
-    @State var updates = false
+    @AppStorage("explicitlyDisabled") private var explicitlyDisabled = false
+    @State private var opening = false
+    @State private var failure: String?
     @State var integrations = false
-    var allDone: Bool {
-        installed && updates && integrations
-    }
 
     var body: some View {
         VStack {
@@ -30,24 +29,30 @@ struct SetupView: View {
                         complete: installed,
                         width: buttonWidth
                     ) {
-                        installed = true
+                        opening = true
                         Task {
-                            try? await agentLaunchController.install()
+                            defer { opening = false }
+                            do {
+                                try await agentLaunchController.install()
+                                installed = agentLaunchController.running
+                                explicitlyDisabled = false
+                                failure = installed ? nil : "登录项尚未启动，请在系统设置中允许后台运行。"
+                            } catch { failure = error.localizedDescription }
                         }
-                    }
+                    }.disabled(opening)
                 }
                 Divider()
                 StepView(
-                    title: .setupUpdatesTitle,
-                    description: .setupUpdatesDescription,
-                    systemImage: "network.badge.shield.half.filled",
+                    title: "iCloud 钥匙串与本机授权",
+                    description: "打开 Agent，先在「应用授权」中确认初始化，再新建或启用密钥。",
+                    detail: "已有密钥库时请等待同步。默认使用 ECDSA-384，不会迁移旧密钥。",
+                    systemImage: "lock.icloud"
                 ) {
-                    SetupButton(
-                        .setupUpdatesOkButton,
-                        complete: updates,
-                        width: buttonWidth
-                    ) {
-                        updates = true
+                    Button("打开密钥库") {
+                        Task {
+                            do { try await VaultLauncher.open(); failure = nil }
+                            catch { failure = error.localizedDescription }
+                        }
                     }
                 }
                 Divider()
@@ -70,13 +75,16 @@ struct SetupView: View {
             }
             .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
             .frame(minWidth: 600, maxWidth: .infinity)
+            if let failure { Text(failure).foregroundStyle(.red) }
             HStack {
+                if !installed { Text("可稍后配置登录项。关闭此页不会自动安装。").foregroundStyle(.secondary) }
                 Spacer()
                 Button(.setupDoneButton) {
+                    if !installed && !setupComplete { explicitlyDisabled = true }
                     setupComplete = true
                     dismiss()
                 }
-                .disabled(!allDone)
+                .disabled(opening)
                 .primaryButton()
             }
         }
@@ -193,14 +201,6 @@ struct StepView<Content: View>: View {
         .padding(20)
     }
     
-}
-
-extension SetupView {
-
-    enum Constants {
-        static let updaterFAQURL = URL(string: "https://github.com/maxgoedjen/secretive/blob/main/FAQ.md#whats-this-network-request-to-github")!
-    }
-
 }
 
 #Preview {

@@ -8,6 +8,13 @@ import SecretKit
 
     public private(set) var certificates: [Certificate] = []
 
+    #if DEBUG
+    /// Test stores do not read or subscribe to the user's certificate collection.
+    init(testCertificates: [Certificate]) {
+        certificates = testCertificates
+    }
+    #endif
+
     /// Initializes a Store.
     public init() {
         loadCertificates()
@@ -68,6 +75,7 @@ import SecretKit
     public func update(certificate: Certificate) throws {
         let updateQuery = KeychainDictionary([
             kSecClass: Constants.keyClass,
+            kSecUseDataProtectionKeychain: true,
             kSecAttrService: Constants.keyTag,
             kSecAttrAccount: certificate.id,
         ])
@@ -95,17 +103,12 @@ extension CertificateStore {
 
     /// Loads all certificates from the store.
     private func loadCertificates() {
-        let queryAttributes = KeychainDictionary([
+        guard let typed = try? PasswordItemReader.rows(matching: [
             kSecClass: Constants.keyClass,
             kSecAttrService: Constants.keyTag,
             kSecUseDataProtectionKeychain: true,
-            kSecReturnData: true,
-            kSecMatchLimit: kSecMatchLimitAll,
-            kSecReturnAttributes: true
-            ])
-        var untyped: CFTypeRef?
-        unsafe SecItemCopyMatching(queryAttributes, &untyped)
-        guard let typed = untyped as? [[CFString: Any]] else { return }
+            kSecAttrSynchronizable: false
+        ]) else { return }
         let decoder = JSONDecoder()
         let wrapped: [Certificate] = typed.compactMap {
             do {
@@ -136,7 +139,7 @@ extension CertificateStore {
 
     enum Constants {
         static let keyClass = kSecClassGenericPassword as String
-        static let keyTag = "com.maxgoedjen.certificatestore.opensshcertificate"
+        static let keyTag = "app.kcssh.certificates"
         static let notificationToken = UUID().uuidString
     }
     
@@ -148,8 +151,8 @@ extension CertificateStore {
 extension NSNotification.Name {
 
     // Distributed notification that keys were modified out of process (ie, that the management tool added/removed certificates)
-    public static let certificateStoreUpdated = NSNotification.Name("com.maxgoedjen.Secretive.certificateStore.updated")
+    public static let certificateStoreUpdated = NSNotification.Name("app.kcssh.certificateStore.updated")
     // Internal notification that certificates were reloaded from the backing store.
-    public static let certificateStoreReloaded = NSNotification.Name("com.maxgoedjen.Secretive.certificateStore.reloaded")
+    public static let certificateStoreReloaded = NSNotification.Name("app.kcssh.certificateStore.reloaded")
 
 }

@@ -54,6 +54,8 @@ extension SigningRequestProvenance {
         public let path: String
         /// A boolean describing whether or not the process has a valid code signature.
         public let validSignature: Bool
+        public let signingIdentity: String?
+        public let startTime: UInt64?
         /// The pid of the process's parent.
         public let parentPID: Int32?
 
@@ -66,7 +68,9 @@ extension SigningRequestProvenance {
         ///   - path: The path the process exists at.
         ///   - validSignature: A boolean describing whether or not the process has a valid code signature.
         ///   - parentPID: The pid of the process's parent.
-        public init(pid: Int32, processName: String, appName: String?, iconURL: URL?, path: String, validSignature: Bool, parentPID: Int32?) {
+        public init(pid: Int32, processName: String, appName: String?, iconURL: URL?, path: String, validSignature: Bool, parentPID: Int32?, signingIdentity: String? = nil, startTime: UInt64? = nil) {
+            self.startTime = startTime
+            self.signingIdentity = signingIdentity
             self.pid = pid
             self.processName = processName
             self.appName = appName

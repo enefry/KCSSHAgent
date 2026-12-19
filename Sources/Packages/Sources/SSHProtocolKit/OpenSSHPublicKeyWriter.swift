@@ -18,7 +18,7 @@ public struct OpenSSHPublicKeyWriter: Sendable {
             openSSHIdentifier(for: secret.keyType).lengthAndData +
             ("nistp" + String(describing: secret.keyType.size)).lengthAndData +
             secret.publicKey.lengthAndData
-        case .mldsa:
+        case .mldsa, .ed25519:
             // https://datatracker.ietf.org/doc/html/draft-sfluhrer-ssh-mldsa-05
             openSSHIdentifier(for: secret.keyType).lengthAndData +
             secret.publicKey.lengthAndData
@@ -75,6 +75,8 @@ extension OpenSSHPublicKeyWriter {
     /// - Returns: The OpenSSH identifier for the algorithm.
     public func openSSHIdentifier(for keyType: KeyType) -> String {
         switch keyType {
+        case .ed25519:
+            "ssh-ed25519"
         case .ecdsa256:
             "ecdsa-sha2-nistp256"
         case .ecdsa384:

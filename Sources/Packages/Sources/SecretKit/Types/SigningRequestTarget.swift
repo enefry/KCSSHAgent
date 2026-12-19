@@ -4,6 +4,10 @@ import AppKit
 /// Describes the target of the signature operation.
 public enum SigningRequestTarget: Sendable, Hashable {
 
+    public enum Limitation: String, Codable, Sendable {
+        case unbound, forwarded, invalidBinding, certificate, mismatchedKey, boundFileSignature
+    }
+
     case connection(ConnectionPayload)
     case signature(SignaturePayload)
 
@@ -20,6 +24,8 @@ public enum SigningRequestTarget: Sendable, Hashable {
         public let publicKey: Data
         public let hostKey: Data
         public let host: String?
+        public let limitation: Limitation?
+        public var verified: Bool { limitation == nil }
 
         public init(
             username: String,
@@ -27,8 +33,9 @@ public enum SigningRequestTarget: Sendable, Hashable {
             publicKeyAlgorithm: String,
             publicKey: Data,
             hostKey: Data,
-            host: String?
+            host: String?, verified: Bool = false, limitation: Limitation? = nil
         ) {
+            self.limitation = limitation ?? (verified ? nil : .unbound)
             self.username = username
             self.hasSignature = hasSignature
             self.publicKeyAlgorithm = publicKeyAlgorithm
@@ -44,12 +51,14 @@ public enum SigningRequestTarget: Sendable, Hashable {
         public let namespace: String
         public let hashAlgorithm: String
         public let hash: Data
+        public let limitation: Limitation?
 
         public init(
             namespace: String,
             hashAlgorithm: String,
-            hash: Data,
+            hash: Data, limitation: Limitation? = nil
         ) {
+            self.limitation = limitation
             self.namespace = namespace
             self.hashAlgorithm = hashAlgorithm
             self.hash = hash

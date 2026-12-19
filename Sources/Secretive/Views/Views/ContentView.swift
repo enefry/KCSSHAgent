@@ -1,4 +1,5 @@
 import SwiftUI
+import Common
 import SecretKit
 import SecureEnclaveSecretKit
 import SmartCardSecretKit
@@ -21,14 +22,34 @@ struct ContentView: View {
     @Environment(\.agentLaunchController) private var agentLaunchController
 
     @AppStorage("defaultsHasRunSetup") private var hasRunSetup = false
+    @State private var cloud = true
     @State private var showingCreation = false
+    @State private var launchError: String?
     @State private var showingAppPathNotice = false
     @State private var runningSetup = false
     @State private var showingAgentInfo = false
 
     var body: some View {
         VStack {
-            if storeList.anyAvailable {
+            Picker("存储方式", selection: $cloud) {
+                Text("iCloud 钥匙串").tag(true)
+                Text("本机 Secure Enclave 与智能卡").tag(false)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+            .padding(.top, 10)
+            if cloud {
+                ContentUnavailableView {
+                    Label("iCloud 钥匙串 · 加密同步", systemImage: "lock.icloud")
+                } description: {
+                    Text("默认使用 ECDSA-384。密钥库主密码用于新设备解锁，每台 Mac 独立管理签名权限。")
+                } actions: {
+                    Button("打开密钥库与应用授权") { presentVault() }
+                        .buttonStyle(.borderedProminent)
+                    if let launchError { Text(launchError).foregroundStyle(.red) }
+                }
+            } else if storeList.anyAvailable {
                 StoreListView(selection: $selection)
             } else {
                 NoStoresView()
@@ -55,6 +76,7 @@ struct ContentView: View {
                     let cert = try await parser.parse(data: data)
                     let wrapped = Certificate(openSSHCertificate: cert, rawData: data)
                     try certificateStore.save(certificate: wrapped)
+                    cloud = false
                     selection = .certificate(wrapped)
                 } catch {
 
@@ -63,7 +85,7 @@ struct ContentView: View {
             return true
         } isTargeted: { _ in }
         .focusedSceneValue(\.showCreateSecret,  .init(isEnabled: !runningSetup) {
-            showingCreation = true
+            if cloud { presentVault() } else { showingCreation = true }
         })
         .sheet(isPresented: $showingCreation) {
             if let modifiable = storeList.modifiableStore {
@@ -83,6 +105,18 @@ struct ContentView: View {
 
 extension ContentView {
 
+
+    private func presentVault() {
+        Task {
+            do {
+                try await VaultLauncher.open()
+                agentLaunchController.check()
+                launchError = nil
+            } catch {
+                launchError = "无法启动内置 Agent。请检查登录项或从菜单栏打开密钥库。"
+            }
+        }
+    }
 
     @ToolbarContentBuilder
     func toolbarItem(_ view: some View, id: String) -> some ToolbarContent {
@@ -133,9 +167,9 @@ extension ContentView {
 
     @ViewBuilder
     var newItemView: some View {
-        if storeList.modifiableStore?.isAvailable ?? false {
+        if cloud || (storeList.modifiableStore?.isAvailable ?? false) {
             Button(.appMenuNewSecretButton, systemImage: "plus") {
-                showingCreation = true
+                if cloud { presentVault() } else { showingCreation = true }
             }
             .toolbarCircleButton()
         }

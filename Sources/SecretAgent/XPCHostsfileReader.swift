@@ -1,7 +1,6 @@
 import Foundation
 import OSLog
 import XPCWrappers
-import OSLog
 
 public final class XPCHostsfileReader {
 
@@ -10,7 +9,7 @@ public final class XPCHostsfileReader {
 
     public init() async throws {
         logger.debug("Creating XPCHostsfileReader")
-        session = try await XPCTypedSession(serviceName: "com.maxgoedjen.Secretive.SecretAgentHostsfileReader", warmup: true)
+        session = try await XPCTypedSession(serviceName: ServiceIdentity.prefix + ".SecretAgentHostsfileReader", warmup: true)
         logger.debug("XPCHostsfileReader is warmed up.")
     }
 

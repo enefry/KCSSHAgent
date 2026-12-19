@@ -21,13 +21,17 @@ struct ToolConfigurationView: View {
     var body: some View {
         Form {
             if selectedInstruction.requiresSecret {
+                Section("iCloud 钥匙串") {
+                    Text("在 Agent 中启用密钥后，打开密钥详情的「连接与签名」，可复制 SSH 配置和 Git 仓库命令。")
+                    Button("打开密钥库与应用授权") { Task { try? await VaultLauncher.open() } }
+                }
                 if secretStoreList.allSecrets.isEmpty {
                     Section {
                         Text(.integrationsConfigureUsingSecretEmptyCreate)
                         if let store = secretStoreList.modifiableStore {
                             HStack {
                                 Spacer()
-                                Button(.createSecretTitle) {
+                                Button("创建本机 Secure Enclave 密钥") {
                                     creating = true
                                 }
                                 .sheet(isPresented: $creating) {

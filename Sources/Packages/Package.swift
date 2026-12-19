@@ -10,6 +10,7 @@ let package = Package(
         .macOS(.v15)
     ],
     products: [
+        .library(name: "VaultKit", targets: ["VaultKit"]),
         .library(
             name: "SecretKit",
             targets: ["SecretKit"]),
@@ -50,6 +51,12 @@ let package = Package(
     dependencies: [
     ],
     targets: [
+        .target(name: "CArgon2", path: "Sources/CArgon2", exclude: ["LICENSE", "README.md"],
+                cSettings: [.define("ARGON2_NO_THREADS")]),
+        .target(name: "VaultKit", dependencies: ["SecretKit", "SSHProtocolKit", "CArgon2"],
+                path: "Sources/VaultKit", swiftSettings: swiftSettings),
+        .testTarget(name: "VaultKitTests", dependencies: ["VaultKit", "SSHProtocolKit", "SecretKit"],
+                    path: "Tests/VaultKitTests", swiftSettings: swiftSettings),
         .target(
             name: "SecretKit",
             dependencies: [],
@@ -93,7 +100,7 @@ let package = Package(
         ),
         .testTarget(
             name: "SecretAgentKitTests",
-            dependencies: ["SecretAgentKit"],
+            dependencies: ["SecretAgentKit", "VaultKit"],
         ),
         .target(
             name: "SSHProtocolKit",

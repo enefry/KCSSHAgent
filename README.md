@@ -1,3 +1,11 @@
+# KCSSHAgent
+
+基于 [Secretive](https://github.com/maxgoedjen/secretive) 的 macOS 开发版本。默认新建 iCloud 钥匙串同步的 ECDSA-384 软件密钥，可单独选择本机 Secure Enclave。同步密钥签名时，私钥会短暂进入 Agent 内存。
+
+请先阅读 [开发与验证记录](docs/KCSSHAgent-Verification.md) 和 [设计规划](docs/KCSSHAgent-Plan.md)。开发签名版支持按应用计时授权、通知汇总、单把同步密钥的加密备份与离线验证。已在一台 Mac 的真实钥匙串上完成非交互测试，并回读确认密钥可同步、授权仅限本机。双机同步和真实 Touch ID 验收待完成。下方保留上游说明，其中的安装包、自动更新和硬件密钥保证仅适用于原项目及相应存储方式。
+
+---
+
 # Secretive [![Test](https://github.com/maxgoedjen/secretive/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/maxgoedjen/secretive/actions/workflows/test.yml) ![Release](https://github.com/maxgoedjen/secretive/workflows/Release/badge.svg)
 
 

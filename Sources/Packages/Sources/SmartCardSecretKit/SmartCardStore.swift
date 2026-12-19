@@ -57,7 +57,7 @@ extension SmartCard {
         // MARK: Public API
 
         public func sign(data: Data, with secret: Secret, for provenance: SigningRequestProvenance, target: SigningRequestTarget?, context: LAContext?) async throws -> Data {
-            guard let tokenID = await state.tokenID else { fatalError() }
+            guard let tokenID = await state.tokenID else { throw KeychainError(statusCode: errSecItemNotFound) }
             var rawAttributes: [CFString: Any] = [
                 kSecClass: kSecClassKey,
                 kSecAttrKeyClass: kSecAttrKeyClassPrivate,
@@ -74,8 +74,8 @@ extension SmartCard {
             if status != errSecSuccess {
                 throw KeychainError(statusCode: status)
             }
-            guard let untypedSafe = untyped else {
-                throw KeychainError(statusCode: errSecSuccess)
+            guard let untypedSafe = untyped, CFGetTypeID(untypedSafe) == SecKeyGetTypeID() else {
+                throw KeychainError(statusCode: errSecDecode)
             }
             let key = untypedSafe as! SecKey
             var signError: SecurityError?
@@ -149,14 +149,15 @@ extension SmartCard.Store {
         guard let typed = untyped as? [[CFString: Any]] else { return }
         let wrapped: [SecretType] = typed.compactMap {
             let name = $0[kSecAttrLabel] as? String ?? String(localized: .unnamedSecret)
-            let tokenID = $0[kSecAttrApplicationLabel] as! Data
-            let algorithmSecAttr = $0[kSecAttrKeyType] as! NSNumber
-            let keySize = $0[kSecAttrKeySizeInBits] as! Int
-            let publicKeyRef = $0[kSecValueRef] as! SecKey
-            let publicKeySecRef = SecKeyCopyPublicKey(publicKeyRef)!
-            let publicKeyAttributes = SecKeyCopyAttributes(publicKeySecRef) as! [CFString: Any]
-            let publicKey = publicKeyAttributes[kSecValueData] as! Data
-            let attributes = Attributes(keyType: KeyType(secAttr: algorithmSecAttr, size: keySize)!, authentication: .presenceRequired)
+            guard let tokenID = $0[kSecAttrApplicationLabel] as? Data,
+                  let algorithm = $0[kSecAttrKeyType] as? NSNumber,
+                  let size = $0[kSecAttrKeySizeInBits] as? Int,
+                  let type = KeyType(secAttr: algorithm, size: size),
+                  let reference = $0[kSecValueRef], CFGetTypeID(reference as CFTypeRef) == SecKeyGetTypeID(),
+                  let publicKeyRef = SecKeyCopyPublicKey(reference as! SecKey),
+                  let publicKeyAttributes = SecKeyCopyAttributes(publicKeyRef) as? [CFString: Any],
+                  let publicKey = publicKeyAttributes[kSecValueData] as? Data else { return nil }
+            let attributes = Attributes(keyType: type, authentication: .presenceRequired)
             let secret = SmartCard.Secret(id: tokenID, name: name, publicKey: publicKey, attributes: attributes)
             guard signatureAlgorithm(for: secret) != nil else { return nil }
             return secret

@@ -1,7 +1,6 @@
 import Foundation
 import SecretKit
 import CryptoKit
-import SSHProtocolKit
 import LocalAuthentication
 
 struct Stub {}
@@ -15,40 +14,6 @@ extension Stub {
         public let name = "Stub"
         public var secrets: [Secret] = []
         public var shouldThrow = false
-
-        public init() {
-//            try! create(size: 256)
-//            try! create(size: 384)
-        }
-
-        public func create(size: Int) throws {
-            let flags: SecAccessControlCreateFlags = []
-            let access =
-                SecAccessControlCreateWithFlags(kCFAllocatorDefault,
-                                                kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
-                                                flags,
-                                                nil) as Any
-
-            let attributes = KeychainDictionary([
-                kSecAttrLabel: name,
-                kSecAttrKeyType: kSecAttrKeyTypeECSECPrimeRandom,
-                kSecAttrKeySizeInBits: size,
-                kSecPrivateKeyAttrs: [
-                    kSecAttrIsPermanent: true,
-                    kSecAttrAccessControl: access
-                ]
-                ])
-
-            let privateKey = SecKeyCreateRandomKey(attributes, nil)!
-            let publicKey = SecKeyCopyPublicKey(privateKey)!
-            let publicAttributes = SecKeyCopyAttributes(publicKey) as! [CFString: Any]
-            let privateAttributes = SecKeyCopyAttributes(privateKey) as! [CFString: Any]
-            let publicData = (publicAttributes[kSecValueData] as! Data)
-            let privateData = (privateAttributes[kSecValueData] as! Data)
-            let secret = Secret(keySize: size, publicKey: publicData, privateKey: privateData)
-            print(secret)
-            print("Public Key OpenSSH: \(OpenSSHPublicKeyWriter().openSSHString(secret: secret))")
-        }
 
         public func sign(data: Data, with secret: Secret, for provenance: SigningRequestProvenance, target: SigningRequestTarget?, context: LAContext?) throws -> Data {
             guard !shouldThrow else {
@@ -82,22 +47,6 @@ extension Stub {
             self.privateKey = privateKey
         }
 
-        var debugDescription: String {
-            """
-            Key Size \(attributes.keyType.size)
-            Private: \(privateKey.base64EncodedString())
-            Public: \(publicKey.base64EncodedString())
-            """
-        }
-
+        var debugDescription: String { "Test key (\(attributes.keyType.size) bits)" }
     }
-
-}
-
-
-extension Stub.Store {
-
-    struct StubError: Error {
-    }
-
 }

@@ -18,7 +18,14 @@ struct PendingRequestsView: View {
 
     var body: some View {
         ScrollView {
-            Text(.pendingRequestDescription)
+            HStack {
+                Text(.pendingRequestDescription)
+                Spacer()
+                Button("全部取消") {
+                    authenticationHandler.cancelPending()
+                    dismiss()
+                }
+            }
             ForEach(Array(authenticationHandler.batchableRequests.enumerated()), id: \.offset) { group in
                 MultilineInfoView {
                     if let first = group.element.first {
@@ -39,8 +46,13 @@ struct PendingRequestsView: View {
                                 VStack(alignment: .leading) {
                                     Text(first.provenance.origin.displayName)
                                         .font(.subheadline)
-                                    Text(first.secret.name)
+                                    Text("\(first.secret.name) · \(group.element.count) 项")
                                         .font(.headline)
+                                    let scope = AuthorizationScope(first)
+                                    Text(scope.operation).font(.caption).textSelection(.enabled)
+                                    if let reason = scope.restrictionReason {
+                                        Text(reason).font(.caption).foregroundStyle(.orange)
+                                    }
                                     switch first.target {
                                     case .connection(let payload):
                                         if let host = payload.host {
@@ -103,6 +115,7 @@ struct PendingRequestsView: View {
             NSApplication.shared.requestUserAttention(.criticalRequest)
         }
         .onDisappear {
+            if !authenticationHandler.batchableRequests.isEmpty { authenticationHandler.cancelPending() }
             guard settingsStore.showDockItemWithPendingRequestsScreen else { return }
             var process = ProcessSerialNumber(highLongOfPSN: 0, lowLongOfPSN: UInt32(kCurrentProcess))
             unsafe TransformProcessType(&process, ProcessApplicationTransformState(kProcessTransformToBackgroundApplication))
@@ -119,7 +132,7 @@ private struct TestHandler: AuthenticationHandlerProtocol {
 
     }
 
-    func persistAuthentication<SecretType>(secret: SecretType, forDuration duration: TimeInterval) async throws where SecretType : Secret {
+    func cancelPending() {
 
     }
 

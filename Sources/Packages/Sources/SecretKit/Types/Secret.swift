@@ -33,6 +33,7 @@ public extension Secret {
 /// The type of algorithm the Secret uses.
 public struct KeyType: Hashable, Sendable, Codable, CustomStringConvertible {
 
+    public static let ed25519 = KeyType(algorithm: .ed25519, size: 256)
     public static let ecdsa256 = KeyType(algorithm: .ecdsa, size: 256)
     public static let ecdsa384 = KeyType(algorithm: .ecdsa, size: 384)
     public static let mldsa65 = KeyType(algorithm: .mldsa, size: 65)
@@ -40,6 +41,7 @@ public struct KeyType: Hashable, Sendable, Codable, CustomStringConvertible {
     public static let rsa2048 = KeyType(algorithm: .rsa, size: 2048)
 
     public enum Algorithm: Hashable, Sendable, Codable {
+        case ed25519
         case ecdsa
         case mldsa
         case rsa
@@ -74,7 +76,7 @@ public struct KeyType: Hashable, Sendable, Codable, CustomStringConvertible {
             kSecAttrKeyTypeEC
         case .rsa:
             kSecAttrKeyTypeRSA
-        case .mldsa:
+        case .mldsa, .ed25519:
             nil
         }
     }

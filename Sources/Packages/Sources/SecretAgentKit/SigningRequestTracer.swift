@@ -1,84 +1,69 @@
-import Foundation
 import AppKit
 import Security
 import SecretKit
 
-/// An object responsible for generating ``SecretKit.SigningRequestProvenance`` objects.
 struct SigningRequestTracer {
+    typealias Process = SigningRequestProvenance.Process
+
+    func provenance(from handle: FileHandle) -> SigningRequestProvenance {
+        let token = handle.peerToken
+        let first = process(handle.pidOfConnectedProcess, token: token, peer: true)
+        var result = SigningRequestProvenance(root: first)
+        while result.origin.appName == nil, let parent = result.origin.parentPID, parent > 1,
+              result.chain.count < 24, !result.chain.contains(where: { $0.pid == parent }) {
+            let next = process(parent, token: nil, peer: false)
+            guard let start = next.startTime, let child = result.origin.startTime, start <= child else { break }
+            result.chain.append(next)
+        }
+        return result
+    }
+
+    private func process(_ pid: pid_t, token: Data?, peer: Bool) -> Process {
+        let unknown = Process(pid: pid, processName: "Unknown", appName: nil, iconURL: nil,
+                              path: "", validSignature: false, parentPID: nil)
+        guard pid > 1, let before = info(pid) else { return unknown }
+        let app = NSRunningApplication(processIdentifier: pid)
+        let display = app?.bundleURL?.pathExtension == "app" ? app?.localizedName : nil
+        var bytes = [UInt8](repeating: 0, count: Int(MAXPATHLEN))
+        let length = unsafe proc_pidpath(pid, &bytes, UInt32(MAXPATHLEN))
+        guard length > 0 else { return unknown }
+        let path = String(decoding: bytes.prefix(Int(length)).prefix(while: { $0 != 0 }), as: UTF8.self)
+        let identity = peer && token == nil ? nil : signingIdentity(pid: pid, token: token)
+        guard let after = info(pid), before.start == after.start, before.parent == after.parent else { return unknown }
+        return Process(pid: pid, processName: URL(filePath: path).lastPathComponent,
+                       appName: display, iconURL: nil, path: path, validSignature: identity != nil,
+                       parentPID: after.parent, signingIdentity: identity, startTime: after.start)
+    }
+
+    private func info(_ pid: pid_t) -> (parent: Int32, start: UInt64)? {
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        guard unsafe proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size,
+              info.pbi_uid == getuid(), info.pbi_pid == UInt32(pid), info.pbi_ppid <= Int32.max else { return nil }
+        return (Int32(info.pbi_ppid), info.pbi_start_tvsec &* 1_000_000 &+ info.pbi_start_tvusec)
+    }
+
+    private func signingIdentity(pid: pid_t, token: Data?) -> String? {
+        var code: SecCode?
+        var attrs = [CFString: Any]()
+        if let token { attrs[kSecGuestAttributeAudit] = token } else { attrs[kSecGuestAttributePid] = pid }
+        guard unsafe SecCodeCopyGuestWithAttributes(nil, attrs as CFDictionary, [], &code) == errSecSuccess,
+              let code else { return nil }
+        var staticCode: SecStaticCode?
+        var details: CFDictionary?
+        var requirement: SecRequirement?
+        guard unsafe SecRequirementCreateWithString("anchor apple generic" as CFString, [], &requirement) == errSecSuccess,
+              SecCodeCheckValidity(code, [.considerExpiration, .enforceRevocationChecks], requirement) == errSecSuccess,
+              unsafe SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode,
+              unsafe SecCodeCopySigningInformation(staticCode, SecCSFlags(rawValue: kSecCSSigningInformation), &details) == errSecSuccess,
+              let values = details as? [String: Any],
+              let id = values[kSecCodeInfoIdentifier as String] as? String else { return nil }
+        var apple: SecRequirement?
+        if unsafe SecRequirementCreateWithString("anchor apple" as CFString, [], &apple) == errSecSuccess,
+           SecCodeCheckValidity(code, [], apple) == errSecSuccess {
+            return "apple:" + id
+        }
+        guard let team = values[kSecCodeInfoTeamIdentifier as String] as? String, !team.isEmpty else { return nil }
+        return team + ":" + id
+    }
 }
-
-extension SigningRequestTracer {
-
-    /// Generates a ``SecretKit.SigningRequestProvenance`` from a ``FileHandle``.
-    /// - Parameter fileHandle: The reader involved in processing the request.
-    /// - Returns: A ``SecretKit.SigningRequestProvenance`` describing the origin of the request.
-    func provenance(from fileHandle: FileHandle) -> SigningRequestProvenance {
-        let firstInfo = process(from: fileHandle.pidOfConnectedProcess)
-        var provenance = SigningRequestProvenance(root: firstInfo)
-        while NSRunningApplication(processIdentifier: provenance.origin.pid) == nil && provenance.origin.parentPID != nil {
-            provenance.chain.append(process(from: provenance.origin.parentPID!))
-        }
-        return provenance
-    }
-
-    /// Generates a `kinfo_proc` representation of the provided process ID.
-    /// - Parameter pid: The process ID to look up.
-    /// - Returns: a `kinfo_proc` struct describing the process ID.
-    func pidAndNameInfo(from pid: Int32) -> kinfo_proc {
-        var len = unsafe MemoryLayout<kinfo_proc>.size
-        let infoPointer = UnsafeMutableRawPointer.allocate(byteCount: len, alignment: 1)
-        var name: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
-        unsafe sysctl(&name, UInt32(name.count), infoPointer, &len, nil, 0)
-        return unsafe infoPointer.load(as: kinfo_proc.self)
-    }
-
-    /// Generates a ``SecretKit.SigningRequestProvenance.Process`` from a provided process ID.
-    /// - Parameter pid: The process ID to look up.
-    /// - Returns: A ``SecretKit.SigningRequestProvenance.Process`` describing the process.
-    func process(from pid: Int32) -> SigningRequestProvenance.Process {
-        var pidAndNameInfo = unsafe self.pidAndNameInfo(from: pid)
-        let ppid = unsafe pidAndNameInfo.kp_eproc.e_ppid != 0 ? pidAndNameInfo.kp_eproc.e_ppid : nil
-        let procName = unsafe withUnsafeMutablePointer(to: &pidAndNameInfo.kp_proc.p_comm.0) { pointer in
-            unsafe String(cString: pointer)
-        }
-
-        let pathPointer = UnsafeMutablePointer<UInt8>.allocate(capacity: Int(MAXPATHLEN))
-        _ = unsafe proc_pidpath(pid, pathPointer, UInt32(MAXPATHLEN))
-
-        let path = unsafe String(cString: pathPointer)
-        var secCode: Unmanaged<SecCode>!
-        let flags: SecCSFlags = [.considerExpiration, .enforceRevocationChecks]
-        unsafe SecCodeCreateWithPID(pid, SecCSFlags(), &secCode)
-        let valid = unsafe SecCodeCheckValidity(secCode.takeRetainedValue(), flags, nil) == errSecSuccess
-        return SigningRequestProvenance.Process(pid: pid, processName: procName, appName: appName(for: pid), iconURL: iconURL(for: pid), path: path, validSignature: valid, parentPID: ppid)
-    }
-
-    /// Looks up the URL for the icon of a process ID, if it has one.
-    /// - Parameter pid: The process ID to look up.
-    /// - Returns: A URL to the icon, if the process has one.
-    func iconURL(for pid: Int32) -> URL? {
-        guard let app = NSRunningApplication(processIdentifier: pid) else { return nil }
-        let temporaryURL = URL(fileURLWithPath: (NSTemporaryDirectory() as NSString).appendingPathComponent("\(app.bundleIdentifier ?? UUID().uuidString).png"))
-        if FileManager.default.fileExists(atPath: temporaryURL.path) {
-            return temporaryURL
-        }
-        guard let icon = app.icon?.tiffRepresentation else { return nil}
-        return try? autoreleasepool {
-            let bitmap = NSBitmapImageRep(data: icon)
-            try bitmap?.representation(using: .png, properties: [:])?.write(to: temporaryURL)
-            return temporaryURL
-        }
-    }
-
-    /// Looks up the application name of a process ID, if it has one.
-    /// - Parameter pid: The process ID to look up.
-    /// - Returns: The process's display name, if the process has one.
-    func appName(for pid: Int32) -> String? {
-        NSRunningApplication(processIdentifier: pid)?.localizedName
-    }
-
-}
-
-//// from SecTask.h
-@_silgen_name("SecCodeCreateWithPID")
-@discardableResult func SecCodeCreateWithPID(_: Int32, _: SecCSFlags, _: UnsafeMutablePointer<Unmanaged<SecCode>?>!) -> OSStatus

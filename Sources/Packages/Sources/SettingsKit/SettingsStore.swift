@@ -52,6 +52,7 @@ import OSLog
                         kSecClass: Constants.keyClass,
                         kSecAttrService: Constants.keyTag,
                         kSecAttrAccount: String(describing: SettingsKeyType.self),
+                        kSecUseDataProtectionKeychain: true,
                     ])
                     let updatedAttributes = KeychainDictionary([
                         kSecValueData: data,
@@ -108,7 +109,7 @@ extension SettingsStore {
 
     enum Constants {
         static let keyClass = kSecClassGenericPassword as String
-        static let keyTag = "com.maxgoedjen.settingsStore"
+        static let keyTag = "app.kcssh.settings"
     }
 
 }

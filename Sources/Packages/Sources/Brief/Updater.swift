@@ -34,24 +34,10 @@ import XPCWrappers
     ) {
         self.osVersion = osVersion
         self.currentVersion = currentVersion
-        _ = Task {
-            if checkOnLaunch {
-                try await checkForUpdates()
-            }
-            while true {
-                try await Task.sleep(for: .seconds(Int(checkFrequency)))
-                try await checkForUpdates()
-            }
-        }
     }
 
-    /// Manually trigger an update check.
-    public func checkForUpdates() async throws {
-        let session = try await XPCTypedSession<[Release], Never>(serviceName: "com.maxgoedjen.Secretive.SecretiveUpdater")
-        await evaluate(releases: try await session.send())
-        session.complete()
-    }
-
+    // A fork must never offer upstream binaries as an update.
+    public func checkForUpdates() async throws {}
 
     /// Ignores a specified release. `update` will be nil if the user has ignored the latest available release.
     /// - Parameter release: The release to ignore.

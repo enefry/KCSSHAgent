@@ -2,7 +2,7 @@ import Testing
 import Foundation
 import LocalAuthentication
 import SecretKit
-import SecretAgentKit
+@testable import SecretAgentKit
 import SSHProtocolKit
 
 public struct TestSecret: Secret {
@@ -67,7 +67,7 @@ public struct TestSecret: Secret {
 
 @MainActor @Suite struct AuthenticationHandlerTests {
 
-    let handler = AuthenticationHandler(settingsStore: .init())
+    let handler = AuthenticationHandler(settingsStore: .init(), testing: [])
 
     @Test func singleImmediatelyRequests() async throws {
         var calledPresentPending = false
@@ -162,8 +162,33 @@ public struct TestSecret: Secret {
         #expect(contextB.evaluationResult == nil)
     }
 
-    @Test func batching() async throws {
-
+    @Test func batchApprovalOnlyCoversSelectedRequests() async throws {
+        let handler = AuthenticationHandler(settingsStore: .init(), testing: [], approvalTimeout: .seconds(2))
+        let secret = AnySecret(TestSecret(attributes: .init(keyType: .ecdsa384, authentication: .presenceRequired)))
+        let first = SignatureRequest(secret: secret, provenance: .test, target: nil)
+        let second = SignatureRequest(secret: secret, provenance: .test, target: nil)
+        handler.challenge = { _, _, _ in true }
+        handler.setPendingRequestHandler { }
+        let tasks = [first, second].map { item in
+            Task {
+                let context = TestContext(authenticationRequirement: .presenceRequired, testEvaluationResult: true)
+                return try? await handler.authenticatedContext(for: item, context: context)
+            }
+        }
+        let deadline = ContinuousClock.now.advanced(by: .seconds(1))
+        while handler.batchableRequests.count < 2 && .now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        // Unknown targets must never share a batch, even for the same key and app.
+        await #expect(throws: PolicyFailure.self) { try await handler.requestAuthentication(for: [first, second]) }
+        try await handler.requestAuthentication(for: [first])
+        let approved = try #require(await tasks[0].value)
+        #expect(approved.valid(for: first))
+        #expect(!approved.valid(for: second))
+        handler.release(approved, for: first)
+        handler.cancelPending()
+        #expect(await tasks[1].value == nil)
+        #expect(handler.batchableRequests.isEmpty)
     }
 
 }
