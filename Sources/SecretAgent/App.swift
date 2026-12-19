@@ -86,7 +86,10 @@ extension EnvironmentValues {
     let notifier = Notifier()
     let stores = SecretStoreList()
     var hardwareStores: [AnySecretStore] {
-        stores.stores.filter { $0.id != vault.id && $0.isAvailable }
+        // Only show the local Secure Enclave store in management and connection setup.
+        // Smart cards remain registered with the signing agent.
+        guard let local = stores.modifiableStore, local.isAvailable else { return [] }
+        return [local]
     }
     let certificates: CertificateStore
     let publicFiles = PublicKeyFileStoreController(publicKeysURL: .publicKeyDirectory, certificatesURL: .certificatesDirectory)

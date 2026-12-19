@@ -12472,91 +12472,91 @@
         "ca" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Create a Secure Enclave key on this Mac or connect a smart card."
+            "value" : "Create a Secure Enclave key on this Mac."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Erstelle einen Secure-Enclave-Schlüssel auf diesem Mac oder verbinde eine Smartcard."
+            "value" : "Erstelle einen Secure-Enclave-Schlüssel auf diesem Mac."
           }
         },
         "el" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Create a Secure Enclave key on this Mac or connect a smart card."
+            "value" : "Create a Secure Enclave key on this Mac."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Create a Secure Enclave key on this Mac or connect a smart card."
+            "value" : "Create a Secure Enclave key on this Mac."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Crea una clave de Secure Enclave en este Mac o conecta una tarjeta inteligente."
+            "value" : "Crea una clave de Secure Enclave en este Mac."
           }
         },
         "fi" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Create a Secure Enclave key on this Mac or connect a smart card."
+            "value" : "Create a Secure Enclave key on this Mac."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Créez une clé Secure Enclave sur ce Mac ou connectez une carte à puce."
+            "value" : "Créez une clé Secure Enclave sur ce Mac."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Crea una chiave Secure Enclave su questo Mac oppure collega una smart card."
+            "value" : "Crea una chiave Secure Enclave su questo Mac."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "この Mac に Secure Enclave の鍵を作成するか、スマートカードを接続してください。"
+            "value" : "この Mac に Secure Enclave の鍵を作成してください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 Mac에 Secure Enclave 키를 생성하거나 스마트 카드를 연결하세요."
+            "value" : "이 Mac에 Secure Enclave 키를 생성하세요."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Create a Secure Enclave key on this Mac or connect a smart card."
+            "value" : "Create a Secure Enclave key on this Mac."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Crie uma chave no Secure Enclave deste Mac ou conecte um cartão inteligente."
+            "value" : "Crie uma chave no Secure Enclave deste Mac."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Создайте ключ в Secure Enclave на этом Mac или подключите смарт-карту."
+            "value" : "Создайте ключ в Secure Enclave на этом Mac."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "可在本机创建 Secure Enclave 密钥，或连接智能卡。"
+            "value" : "可在本机创建 Secure Enclave 密钥。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "可在本機建立 Secure Enclave 金鑰，或連接智慧卡。"
+            "value" : "可在本機建立 Secure Enclave 金鑰。"
           }
         }
       }
@@ -41384,91 +41384,91 @@
         "ca" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Local Keys & Smart Cards"
+            "value" : "Local Keys"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lokale Schlüssel & Smartcards"
+            "value" : "Lokale Schlüssel"
           }
         },
         "el" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Local Keys & Smart Cards"
+            "value" : "Local Keys"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Local Keys & Smart Cards"
+            "value" : "Local Keys"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Claves locales y tarjetas inteligentes"
+            "value" : "Claves locales"
           }
         },
         "fi" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Local Keys & Smart Cards"
+            "value" : "Local Keys"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Clés locales et cartes à puce"
+            "value" : "Clés locales"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Chiavi locali e smart card"
+            "value" : "Chiavi locali"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ローカル鍵とスマートカード"
+            "value" : "ローカル鍵"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "로컬 키 및 스마트 카드"
+            "value" : "로컬 키"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Local Keys & Smart Cards"
+            "value" : "Local Keys"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Chaves locais e cartões inteligentes"
+            "value" : "Chaves locais"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Локальные ключи и смарт-карты"
+            "value" : "Локальные ключи"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "本机与智能卡"
+            "value" : "本机密钥"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "本機與智慧卡"
+            "value" : "本機金鑰"
           }
         }
       }
@@ -41479,91 +41479,91 @@
         "ca" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Manage hardware keys that don’t need syncing in Local Keys & Smart Cards."
+            "value" : "Manage hardware keys that don’t need syncing in Local Keys."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Verwalte Hardware-Schlüssel, die nicht synchronisiert werden sollen, unter „Lokale Schlüssel & Smartcards“."
+            "value" : "Verwalte Hardware-Schlüssel, die nicht synchronisiert werden sollen, unter „Lokale Schlüssel“."
           }
         },
         "el" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Manage hardware keys that don’t need syncing in Local Keys & Smart Cards."
+            "value" : "Manage hardware keys that don’t need syncing in Local Keys."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Manage hardware keys that don’t need syncing in Local Keys & Smart Cards."
+            "value" : "Manage hardware keys that don’t need syncing in Local Keys."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gestiona las claves de hardware que no necesitan sincronizarse en «Claves locales y tarjetas inteligentes»."
+            "value" : "Gestiona las claves de hardware que no necesitan sincronizarse en «Claves locales»."
           }
         },
         "fi" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Manage hardware keys that don’t need syncing in Local Keys & Smart Cards."
+            "value" : "Manage hardware keys that don’t need syncing in Local Keys."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gérez les clés matérielles sans synchronisation dans Clés locales et cartes à puce."
+            "value" : "Gérez les clés matérielles sans synchronisation dans Clés locales."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gestisci le chiavi hardware da non sincronizzare in Chiavi locali e smart card."
+            "value" : "Gestisci le chiavi hardware da non sincronizzare in Chiavi locali."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "同期が不要なハードウェア鍵は、「ローカル鍵とスマートカード」で管理できます。"
+            "value" : "同期が不要なハードウェア鍵は、「ローカル鍵」で管理できます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "동기화가 필요 없는 하드웨어 키는 ‘로컬 키 및 스마트 카드’에서 관리할 수 있습니다."
+            "value" : "동기화가 필요 없는 하드웨어 키는 ‘로컬 키’에서 관리할 수 있습니다."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Manage hardware keys that don’t need syncing in Local Keys & Smart Cards."
+            "value" : "Manage hardware keys that don’t need syncing in Local Keys."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gerencie as chaves de hardware que não precisam de sincronização em Chaves locais e cartões inteligentes."
+            "value" : "Gerencie as chaves de hardware que não precisam de sincronização em Chaves locais."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Управляйте аппаратными ключами, не требующими синхронизации, в разделе «Локальные ключи и смарт-карты»."
+            "value" : "Управляйте аппаратными ключами, не требующими синхронизации, в разделе «Локальные ключи»."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无需同步的硬件密钥可在「本机与智能卡」中管理。"
+            "value" : "无需同步的硬件密钥可在「本机密钥」中管理。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "無需同步的硬體金鑰可在「本機與智慧卡」中管理。"
+            "value" : "無需同步的硬體金鑰可在「本機金鑰」中管理。"
           }
         }
       }
