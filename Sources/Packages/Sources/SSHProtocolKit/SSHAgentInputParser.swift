@@ -5,6 +5,20 @@ import CertificateKit
 
 import CryptoKit
 
+func assertParserHost() {
+    assert({
+        if Bundle.main.bundleURL.pathExtension == "xpc" { return true }
+        let process = ProcessInfo.processInfo
+        if process.processName == "xctest" { return true }
+        #if SWIFT_PACKAGE
+        return process.processName == "swiftpm-testing-helper" &&
+            process.arguments.contains { $0.contains(".xctest/Contents/MacOS/") }
+        #else
+        return false
+        #endif
+    }(), "Potentially unsafe parsing code should run in an XPC service")
+}
+
 public protocol SSHAgentInputParserProtocol {
 
     func parse(data: Data) async throws -> SSHAgent.Request
@@ -16,7 +30,7 @@ public struct SSHAgentInputParser: SSHAgentInputParserProtocol {
     private let logger = Logger(subsystem: "com.maxgoedjen.secretive.secretagent", category: "InputParser")
 
     public init() {
-        assert(Bundle.main.bundleURL.pathExtension == "xpc" || ProcessInfo.processInfo.processName == "xctest", "Potentially unsafe parsing code should run in an XPC service")
+        assertParserHost()
     }
 
     public func parse(data: Data) throws(AgentParsingError) -> SSHAgent.Request {

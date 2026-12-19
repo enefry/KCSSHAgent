@@ -2,6 +2,7 @@ import Foundation
 import Testing
 import SecretKit
 import CryptoKit
+import LocalAuthentication
 import CertificateKit
 import SSHProtocolKit
 @testable import VaultKit
@@ -109,14 +110,132 @@ import SSHProtocolKit
 }
 
 extension VaultSigningTests {
-    @Test func cleanupKeepsUnrelatedFilesAndLinks() throws {
+    @Test func remotePasswordChangeKeepsPublishedKeys() async throws {
+        try await checkPasswordChange(hardware: false)
+    }
+
+    @Test(.enabled(if: SecureEnclave.isAvailable))
+    func remotePasswordChangeKeepsDeviceUnlock() async throws {
+        try await checkPasswordChange(hardware: true)
+    }
+
+    private func checkPasswordChange(hardware: Bool) async throws {
+        let source = EphemeralStorage(), local = EphemeralStorage()
+        let alice = VaultRepository(storage: source), bob = VaultStore(storage: local)
+        let old = "old test password", new = "new test password"
+        let master = SymmetricKey(size: .bits256)
+        let h = try await Task.detached { try VaultHeader.create(master, password: old).envelope }.value
+        try source.put(.header, h.account, h.bytes, replacing: nil)
+        for algorithm in VaultAlgorithm.allCases {
+            try await alice.create(master, expected: h.bytes.digest, name: algorithm.name,
+                                   note: "", secretNote: "", algorithm: algorithm)
+        }
+        for collection in VaultKit.Collection.allCases where collection.sync {
+            for (id, bytes) in source.list(collection) { try local.put(collection, id, bytes, replacing: nil) }
+        }
+        await bob.reloadSecrets()
+        #expect(bob.secrets.isEmpty)
+        let keys = bob.snapshot.entries.map(\.secret)
+        try await bob.perform(.enable(keys), password: old)
+        let key = try #require(keys.first)
+        let index = local.list(.index)
+        let anchor = local.read(.anchor, h.account)
+        if hardware {
+            // Ephemeral SEP key without user-presence UI, as in DeviceWrapTests.
+            let device = try SecureEnclave.P256.KeyAgreement.PrivateKey()
+            let wrap = try DeviceWrap.seal(master: master, header: h, mode: .userPresence, key: device)
+            try local.put(.device, h.account, JSONEncoder().encode(wrap), replacing: nil)
+            await bob.reloadSecrets()
+        }
+        let stores = SecretStoreList()
+        stores.add(store: bob)
+        let directory = try makeDirectory("rewrap")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        func publish() throws -> Set<Data> {
+            let writer = PublicKeyFileStoreController(publicKeysURL: directory, certificatesURL: directory)
+            try writer.generatePublicKeys(for: stores.allSecrets, clear: true)
+            let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+            return try Set(files.map { try Data(contentsOf: $0) })
+        }
+        let files = try publish()
+        #expect(files.count == keys.count)
+        let handler = AuthenticationHandler(settingsStore: .init(), testing: [])
+        let agent = Agent(storeList: stores, certificateStore: .init(), authenticationHandler: handler)
+        let request = SSHAgent.Request.signRequest(.init(keyBlob: OpenSSHPublicKeyWriter().data(secret: key),
+                                                        dataToSign: .init(raw: Data([1]), decoded: nil)))
+        let generation = handler.generation
+        bob.onInvalidated = { [weak handler] in handler?.lock() }
+        handler.onInvalidate = { [weak bob] in bob?.invalidate($0) }
+        var password = old
+        var prompts = 0
+        bob.requestPassword = { _ in prompts += 1; return password }
+        handler.challenge = { _, context, reason in
+            context.interactionNotAllowed = true
+            if hardware { return true }
+            return try await bob.preparePassword(for: key, context: context, reason: reason)
+        }
+        try await alice.changePassword(expected: h.bytes.digest, old: old, new: new)
+        let next = try #require(source.read(.header, h.account))
+        try local.put(.header, h.account, next, replacing: h.bytes)
+        await bob.reloadSecrets()
+        #expect(handler.generation != generation)
+        #expect(bob.secrets == keys)
+        #expect(try publish() == files)
+        #expect(local.list(.index) == index)
+        #expect(local.read(.anchor, h.account) == anchor)
+        let identities = await agent.handle(request: .requestIdentities, provenance: .test, hosts: nil)
+        #expect(identities.range(of: key.publicKey) != nil)
+        #expect(handler.confirmations == 0)
+        if !hardware {
+            #expect(await agent.handle(request: request, provenance: .test, hosts: nil).last == 5)
+            #expect(prompts == 1)
+            #expect(local.read(.anchor, h.account) == anchor)
+            password = new
+        }
+        let result = await agent.handle(request: request, provenance: .test, hosts: nil)
+        #expect(result[4] == SSHAgent.Response.agentSignResponse.rawValue)
+        #expect(prompts == (hardware ? 0 : 2))
+        #expect(local.read(.anchor, h.account) == Data.be(UInt64(2)) + next.digest)
+        let restarted = VaultStore(storage: local)
+        await restarted.reloadSecrets()
+        #expect(restarted.secrets == keys)
+        #expect(restarted.snapshot.mode == (hardware ? .userPresence : .password))
+    }
+
+    private func makeDirectory(_ name: String) throws -> URL {
         var root = URL(fileURLWithPath: #filePath)
         for _ in 0..<5 { root.deleteLastPathComponent() }
-        let directory = root.appending(path: ".noindex/tmp/public file test")
+        // Keep Unix socket paths short and never take over a previous run's directory.
+        let parent = root.appending(path: ".noindex/tmp")
+        let directory = parent.appending(path: "\(name)-\(UUID().uuidString.prefix(8))")
+        try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        return directory
+    }
+
+    @Test func previousAgentDirectoryDoesNotBlockReruns() throws {
+        let previous = try makeDirectory("agent-test")
+        defer { try? FileManager.default.removeItem(at: previous) }
+        let marker = previous.appending(path: "keep")
+        try Data([42]).write(to: marker)
+        let current = try makeDirectory("agent-test")
+        defer { try? FileManager.default.removeItem(at: current) }
+        #expect(current != previous)
+        #expect(try Data(contentsOf: marker) == Data([42]))
+    }
+
+    @Test(arguments: [false, true])
+    func cleanupKeepsUnrelatedFilesAndLinks(linkedParent: Bool) throws {
+        let root = try makeDirectory("public file test")
         let manager = FileManager.default
-        try manager.createDirectory(at: directory.deletingLastPathComponent(), withIntermediateDirectories: true)
+        defer { try? manager.removeItem(at: root) }
+        let parent = root.appending(path: "parent")
+        let alias = root.appending(path: "alias")
+        try manager.createDirectory(at: parent, withIntermediateDirectories: false)
+        try manager.createSymbolicLink(at: alias, withDestinationURL: parent)
+        let directory = (linkedParent ? alias : parent).appending(path: "PublicKeys")
         try manager.createDirectory(at: directory, withIntermediateDirectories: false)
-        defer { try? manager.removeItem(at: directory) }
         let other = directory.appending(path: "personal.pub")
         try Data("unchanged".utf8).write(to: other)
         let link = directory.appending(path: String(repeating: "f", count: 32) + ".pub")
@@ -141,12 +260,8 @@ extension VaultSigningTests {
     /// System OpenSSH talks to a private test socket. No account, network, or production Keychain is used.
     private func withLocalAgent(name: String, algorithm: VaultAlgorithm,
                                 run: (Client, VaultSecret) async throws -> Void) async throws {
-        var root = URL(fileURLWithPath: #filePath)
-        for _ in 0..<5 { root.deleteLastPathComponent() }
-        let directory = root.appending(path: ".noindex/tmp/" + name)
+        let directory = try makeDirectory(name)
         let manager = FileManager.default
-        try manager.createDirectory(at: directory.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try manager.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? manager.removeItem(at: directory) }
         let socket = directory.appending(path: "test.sock").path
         let vault = VaultStore(storage: EphemeralStorage())

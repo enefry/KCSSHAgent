@@ -39,6 +39,8 @@
 - 签名版实测发现，XPC 连接在取不到团队标识时失败。服务身份和来源追踪两处读取签名信息的调用均显式请求 [签名信息](https://developer.apple.com/documentation/security/code-signing-information-flags)。修复后，双向签名限制下的 Agent 输入解析和第三方 App 身份校验通过。
 - 修复自动刷新中断设备登记、窗口关闭取消本机停用的问题。停用和忘记设备先撤销授权，再完成已经确认的本机写入。
 - 修复原先共享连接状态的问题，每个 socket 各持有一个 Agent。按帧长度重组拆包与粘包，拒绝超限数据。连接断开取消等待。在签名前及返回结果前重新核对来源、代次、授权有效性和密钥记录。
+- 同一计时授权下，单个连接断开只取消自己的等待。首次交付前有请求写回失败时，其他请求仍可交付。全部放弃时清除未使用的授权。签名服务报错时撤销对应上下文，任务取消除外。
+- 远端只改主密码时，已核验且内容未变的公钥继续发布。收到新库头会撤销旧授权，签名前必须用新密码或已登记的设备凭据核验新库头。内存双库测试覆盖两条路径，硬件用例使用无需交互的临时 Secure Enclave 密钥。公钥清理按同一目录内的文件名比对，覆盖父目录含符号链接的情况。
 - 将旧的按密钥保持解锁改为应用签名身份、工具链、密钥、用途和目标共同约束。相同范围的并发请求仅共享认证。锁屏、睡眠、切换用户和撤销会使对应上下文失效。检查请求时发现用户会话已失效会立即清空授权。交付前锁定会丢弃签名，socket 写入失败不计成功，不发送成功通知。实际平台事件仍需真机验证。
 - 加入旧记录回放测试。在完整扫描中发现原记录消失或已被新版替换后，旧版即使再次出现也需手动启用。修复前，两种情况都能用原字段密钥签名。修复后，重启也无法自动恢复授权。单次读取失败保留本机索引和公钥文件，首次成功恢复时即便结果为空也会通知公钥文件更新。文件发布失败后界面隐藏路径并提供刷新重试。
 - 签名前及交付前均要求唯一的公钥匹配、相同的存储实例及相同的密钥记录。智能卡在审批期间拔出时，缺失令牌会返回错误。测试替身不再提供创建永久测试密钥或输出私钥的调试方法。
@@ -56,6 +58,7 @@ derived="$PWD/.noindex/DerivedData"
 xcodebuild -project "$project" -derivedDataPath "$derived" -scheme PackageTests \
   -destination 'platform=macOS,arch=arm64' -parallel-testing-enabled NO test
 swift test --scratch-path "$PWD/.noindex/SwiftPM"
+swift test --package-path Sources/Packages --scratch-path "$PWD/.noindex/SwiftPM-Packages"
 IDEEnableNewPackagePIFBuilder=NO xcodebuild -project "$project" -derivedDataPath "$derived" \
   -scheme Secretive -configuration Release -destination 'generic/platform=macOS' \
   CODE_SIGNING_ALLOWED=NO build
@@ -103,8 +106,8 @@ KCSSH_TEST_STORAGE=keychain KCSSH_TEST_TOUCH_ID=1 /bin/zsh -f Scripts/verify_sig
 
 | 检查 | 本轮结果 |
 | --- | --- |
-| Xcode PackageTests | 88 项通过，VaultKit 17、SSHProtocolKit 11、Brief 20、SecretKit 4、SecretAgentKit 36。参数化测试按测试函数计数 |
-| 根目录 SwiftPM | 31 项通过，与 Xcode 套件部分重叠，不单独覆盖 Agent 授权 |
+| Xcode PackageTests 与 Sources/Packages SwiftPM | 各 93 项通过，VaultKit 18、SSHProtocolKit 11、Brief 20、SecretKit 4、SecretAgentKit 40。参数化测试按测试函数计数 |
+| 根目录 SwiftPM | 33 项通过，与 Xcode 套件部分重叠，不单独覆盖 Agent 授权 |
 | [钥匙串查询](../Sources/Packages/Tests/SecretKitTests/PasswordItemReaderTests.swift) | 用测试替身检查同步与本机查询参数、跨访问组及扫描中途缺失。已用签名 Agent 验证真实读写，详见本表下方的签名结果 |
 | [主密码派生](../Sources/Packages/Tests/VaultKitTests/VaultTests.swift) | 固定 16 字节盐，使用含中文的 UTF-8 测试密码。与 [OpenSSL Argon2id](https://docs.openssl.org/master/man7/EVP_KDF-ARGON2/) 4.1.0 独立计算的 32 字节结果一致。运行 App 无需安装 OpenSSL |
 | [硬件封装](../Sources/Packages/Tests/VaultKitTests/DeviceWrapTests.swift) | 本机使用 [CryptoKit Secure Enclave P-256](https://developer.apple.com/documentation/cryptokit/secureenclave/p256/keyagreement/privatekey) 临时密钥实测 HPKE 解封及改密后解封。换硬件密钥、换库或篡改模式会失败。此单元测试不触发 Touch ID |

@@ -122,17 +122,18 @@ public struct TestSecret: Secret {
         }
         let contextA = TestContext(authenticationRequirement: .presenceRequired, testEvaluationResult: true, approval: .manual)
         let contextB = TestContext(authenticationRequirement: .notRequiredWhileUnlocked, testEvaluationResult: true)
-        var unauthenticatedResult = false
-        Task {
-            Task {
-                _ = try? await handler.authenticatedContext(for: .init(secret: .init(contextB.secret), provenance: .test, target: nil), context: contextB)
-                unauthenticatedResult = true
-            }
+        let waiting = Task {
             _ = try? await handler.authenticatedContext(for: .init(secret: .init(contextA.secret), provenance: .test, target: nil), context: contextA)
         }
-        try await Task.sleep(for: .milliseconds(10))
+        defer { waiting.cancel() }
+        let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+        while handler.batchableRequests.isEmpty && .now < deadline { await Task.yield() }
+        try #require(handler.batchableRequests.count == 1)
+        let result = try await handler.authenticatedContext(
+            for: .init(secret: .init(contextB.secret), provenance: .test, target: nil), context: contextB)
+        #expect(result as? TestContext === contextB)
         #expect(contextA.evaluationResult == nil)
-        #expect(unauthenticatedResult)
+        #expect(handler.batchableRequests.count == 1)
         #expect(!contextA.canceled)
         #expect(!contextB.canceled)
         #expect(!calledPresentPending)

@@ -324,6 +324,33 @@ extension SyncTests {
         return (storage, header, record, master)
     }
 
+    @Test func newerHeaderRequiresVerificationBeforeSigning() async throws {
+        let (storage, header, original, master) = try await publishedFixture()
+        let repo = VaultRepository(storage: storage)
+        let field = try await repo.signingField(original.secret, master: master, expected: header.bytes.digest)
+        let old = try VaultHeader(header.bytes)
+        let next = try VaultHeader.create(master, password: "replacement passphrase", old: old)
+        let anchor = storage.read(.anchor, header.account)
+        var damaged = next.envelope.bytes
+        damaged[damaged.count - 1] ^= 1
+        try storage.put(.header, header.account, damaged, replacing: header.bytes)
+        await #expect(throws: VaultError.invalid) {
+            try await repo.unlock(expected: damaged.digest, password: "replacement passphrase",
+                                  context: AuthenticationReference(value: LAContext()))
+        }
+        #expect(storage.read(.anchor, header.account) == anchor)
+        await #expect(throws: VaultError.locked) {
+            try await repo.sign(Data([1]), secret: original.secret, field: field, expected: damaged.digest)
+        }
+        try storage.put(.header, header.account, next.envelope.bytes, replacing: damaged)
+        let changed = try original.updated(master: master, name: "changed", note: "", secretNote: nil)
+        try storage.put(.key, original.secret.id, changed.envelope.bytes, replacing: original.envelope.bytes)
+        #expect(try await repo.snapshot().entries.first?.enabled == false)
+        _ = try await repo.unlock(expected: next.envelope.bytes.digest, password: "replacement passphrase",
+                                  context: AuthenticationReference(value: LAContext()))
+        #expect(try await repo.snapshot().entries.first?.enabled == false)
+    }
+
     @Test(arguments: [true, false])
     func oldRecordRequiresApprovalAfterDisappearanceOrChange(missing: Bool) async throws {
         let (storage, header, original, master) = try await publishedFixture()

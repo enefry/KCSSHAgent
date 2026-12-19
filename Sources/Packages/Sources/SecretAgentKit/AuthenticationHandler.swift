@@ -77,6 +77,8 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
         public let id: UUID
         public let rule: AuthorizationRule
         public var uses: Int
+        // Keep an unused approval only while at least one delivery is pending.
+        var pending: Set<UUID> = []
         public var lastUse: Date?
         var expiry: ContinuousClock.Instant
         let context: any AuthenticationContextProtocol
@@ -121,7 +123,13 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
     private var changing: LAContext?
     private var waitingRequests: Set<SignatureRequest> = []
     private var approved: [UUID: AuthenticationContext] = [:]
-    private var flights: [AuthorizationScope: (UUID, any AuthenticationContextProtocol, Task<Bool, any Error>)] = [:]
+    private struct Flight {
+        let id: UUID
+        let context: any AuthenticationContextProtocol
+        let task: Task<Bool, any Error>
+        var waiters: [UUID: CheckedContinuation<Void, any Error>] = [:]
+    }
+    private var flights: [AuthorizationScope: Flight] = [:]
 
     private var approvalTimeout = Duration.seconds(120)
     private var now: @MainActor () -> ContinuousClock.Instant = { .now }
@@ -211,17 +219,21 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
     }
 
     func release(_ context: (any AuthenticationContextProtocol)?, for request: SignatureRequest) {
-        guard let context = context as? AuthenticationContext,
-              grants[AuthorizationScope(request)]?.context.laContext !== context.laContext,
-              context.finish(request) else { return }
+        let scope = AuthorizationScope(request)
+        if let grant = grants[scope], grant.context.laContext === context?.laContext {
+            abandonDelivery(request.id, scope: scope)
+            return
+        }
+        guard let context = context as? AuthenticationContext, context.finish(request) else { return }
         invalidate(context.laContext)
     }
 
     public func revoke(_ scope: AuthorizationScope) {
         if let grant = grants.removeValue(forKey: scope) { invalidate(grant.context.laContext) }
         if let flight = flights.removeValue(forKey: scope) {
-            flight.2.cancel()
-            invalidate(flight.1.laContext)
+            flight.task.cancel()
+            invalidate(flight.context.laContext)
+            for waiter in flight.waiters.values { waiter.resume(throwing: CancellationError()) }
         }
     }
 
@@ -340,45 +352,72 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
         let start = generation
         do {
             if scope.reusable, rule.minutes > 0 {
-                if let grant = grants[scope] { return grant.context }
-                if flights[scope] == nil {
-                    let task = evaluation(context, request: request, rule: rule)
-                    flights[scope] = (UUID(), context, task)
-                }
-                guard let flight = flights[scope] else { throw CancellationError() }
-                let accepted: Bool
-                do {
-                    accepted = try await withTaskCancellationHandler {
-                        try await flight.2.value
-                    } onCancel: {
-                        Task { @MainActor in
-                            if self.flights[scope]?.0 == flight.0 { self.revoke(scope) }
-                        }
-                    }
-                    try Task.checkCancellation()
-                }
-                catch {
-                    if flights[scope]?.0 == flight.0 { revoke(scope) }
-                    throw error
-                }
-                guard accepted else {
-                    if flights[scope]?.0 == flight.0 { revoke(scope) }
-                    throw CancellationError()
-                }
-                guard generation == start, flights[scope]?.0 == flight.0 || grants[scope]?.id == flight.0
-                else { throw CancellationError() }
-                if flights[scope]?.0 == flight.0 {
-                    flights[scope] = nil
-                    grants[scope] = Grant(id: flight.0, rule: rule, uses: 0,
-                                          expiry: now().advanced(by: .seconds(30)), context: flight.1)
-                }
-                return flight.1
+                return try await sharedAuthentication(request, rule: rule, context: context)
             }
             return try await waitForAuthentication(for: request, context: context)
         } catch {
             if start == generation { record(rule, "未批准") }
             throw error
         }
+    }
+
+    private func sharedAuthentication(_ request: SignatureRequest, rule: AuthorizationRule,
+                                      context: any AuthenticationContextProtocol) async throws -> any AuthenticationContextProtocol {
+        let scope = rule.scope
+        if let grant = grants[scope] {
+            if grant.uses == 0 { grants[scope]?.pending.insert(request.id) }
+            return grant.context
+        }
+        // A duplicate registration must never replace a suspended continuation.
+        guard flights[scope]?.waiters[request.id] == nil else { throw PolicyFailure.invalid }
+        let id = flights[scope]?.id ?? UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (waiter: CheckedContinuation<Void, any Error>) in
+                if flights[scope] == nil {
+                    let task = evaluation(context, request: request, rule: rule)
+                    flights[scope] = Flight(id: id, context: context, task: task)
+                    Task {
+                        let result = await task.result
+                        self.completeFlight(id, rule: rule, result: result)
+                    }
+                }
+                flights[scope]?.waiters[request.id] = waiter
+            }
+        } onCancel: {
+            Task { @MainActor in
+                guard self.flights[scope]?.id == id,
+                      let waiter = self.flights[scope]?.waiters.removeValue(forKey: request.id) else { return }
+                waiter.resume(throwing: CancellationError())
+                if self.flights[scope]?.waiters.isEmpty == true { self.revoke(scope) }
+            }
+        }
+        // The socket may have closed while the approval was being handed off.
+        guard let grant = grants[scope], grant.id == id else { throw CancellationError() }
+        if Task.isCancelled {
+            abandonDelivery(request.id, scope: scope)
+            throw CancellationError()
+        }
+        return grant.context
+    }
+
+    private func completeFlight(_ id: UUID, rule: AuthorizationRule, result: Result<Bool, any Error>) {
+        let scope = rule.scope
+        guard flights[scope]?.id == id, let flight = flights.removeValue(forKey: scope) else { return }
+        do {
+            guard try result.get() else { throw CancellationError() }
+            grants[scope] = Grant(id: id, rule: rule, uses: 0, pending: Set(flight.waiters.keys),
+                                  expiry: now().advanced(by: .seconds(30)), context: flight.context)
+            for waiter in flight.waiters.values { waiter.resume() }
+        } catch {
+            invalidate(flight.context.laContext)
+            for waiter in flight.waiters.values { waiter.resume(throwing: error) }
+        }
+    }
+
+    private func abandonDelivery(_ request: UUID, scope: AuthorizationScope) {
+        guard grants[scope]?.uses == 0 else { return }
+        grants[scope]?.pending.remove(request)
+        if grants[scope]?.pending.isEmpty == true { revoke(scope) }
     }
 
     func context(for request: SignatureRequest) -> AuthenticationContext {
@@ -400,7 +439,10 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
         var reused = false
         if var grant = grants[rule.scope] {
             reused = grant.uses > 0
-            if !reused { grant.expiry = now().advanced(by: .seconds(60 * rule.minutes)) }
+            if !reused {
+                grant.pending.removeAll()
+                grant.expiry = now().advanced(by: .seconds(60 * rule.minutes))
+            }
             grant.uses += 1
             grant.lastUse = Date()
             grants[rule.scope] = grant
@@ -411,9 +453,9 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
         onSuccess?(rule, reused)
     }
 
-    func failed(_ request: SignatureRequest, context: (any AuthenticationContextProtocol)?) {
+    func signingFailed(_ request: SignatureRequest, context: (any AuthenticationContextProtocol)?) {
         let scope = AuthorizationScope(request)
-        if let grant = grants[scope], grant.uses == 0, grant.context.laContext === context?.laContext { revoke(scope) }
+        if let grant = grants[scope], grant.context.laContext === context?.laContext { revoke(scope) }
     }
 
     func waitForAuthentication(for request: SignatureRequest, context: any AuthenticationContextProtocol) async throws -> any AuthenticationContextProtocol {

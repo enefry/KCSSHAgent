@@ -129,6 +129,87 @@ import CertificateKit
         #expect(handler.activity.isEmpty)
     }
 
+    enum SharedFailure: CaseIterable {
+        case cancelOne, cancelAll, firstWrite, allWrites, lock
+    }
+
+    @Test(arguments: SharedFailure.allCases)
+    func sharedApprovalSurvivesOnlyLocalFailures(failure: SharedFailure) async throws {
+        let key = Constants.Secrets.ecdsa256Secret
+        let list = await storeList(with: [key])
+        var peer = SigningRequestProvenance(root: .init(pid: 43, processName: "ssh-keygen", appName: nil,
+            iconURL: nil, path: "/usr/bin/ssh-keygen", validSignature: true, parentPID: 42, signingIdentity: "apple:ssh-keygen"))
+        peer.chain.append(.init(pid: 42, processName: "Test", appName: "Test", iconURL: nil, path: "/Test.app",
+                                validSignature: true, parentPID: nil, signingIdentity: "team:Test"))
+        let target = SigningRequestTarget.signature(.init(namespace: "git", hashAlgorithm: "sha512", hash: Data()))
+        var rule = AuthorizationRule(.init(secret: AnySecret(key), provenance: peer, target: target))
+        rule.minutes = 15
+        let handler = AuthenticationHandler(settingsStore: .init(), testing: [rule], approvalTimeout: .seconds(5))
+        let (approval, gate) = AsyncStream<Bool>.makeStream()
+        defer { gate.finish(); handler.lock() }
+        handler.challenge = { _, _, _ in
+            var iterator = approval.makeAsyncIterator()
+            return await iterator.next() ?? false
+        }
+        let blob = OpenSSHPublicKeyWriter().data(secret: key)
+        let request = SSHAgent.Request.signRequest(.init(keyBlob: blob, dataToSign: .init(raw: Data([1]),
+            decoded: .sshSig(.init(namespace: "git", hashAlgorithm: "sha512", hash: Data())))))
+        var started = 0
+        var writes = 0
+        let tasks = (0..<5).map { _ in
+            let agent = Agent(storeList: list, certificateStore: .init(), authenticationHandler: handler)
+            return Task { @MainActor in
+                await agent.handle(request: request, provenance: peer, hosts: nil, connected: {
+                    started += 1
+                    return true
+                }, deliver: { packet in
+                    guard packet != Constants.Responses.requestFailure else { return }
+                    writes += 1
+                    if failure == .allWrites || (failure == .firstWrite && writes == 1) { throw SocketFailure.closed }
+                })
+            }
+        }
+        let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+        while (started < tasks.count || handler.confirmations == 0) && .now < deadline { await Task.yield() }
+        try #require(started == tasks.count && handler.confirmations == 1)
+        switch failure {
+        case .cancelOne:
+            tasks[0].cancel()
+            #expect(await tasks[0].value == Constants.Responses.requestFailure)
+            gate.yield(true)
+        case .cancelAll: for task in tasks { task.cancel() }
+        case .lock: handler.lock()
+        case .firstWrite, .allWrites: gate.yield(true)
+        }
+        var successes = 0
+        for task in tasks {
+            if await task.value != Constants.Responses.requestFailure { successes += 1 }
+        }
+        let expected = failure == .cancelOne || failure == .firstWrite ? 4 : 0
+        #expect(successes == expected)
+        #expect(handler.uses == expected)
+        #expect(handler.confirmations == (failure == .lock ? 0 : 1))
+        if expected == 0 {
+            #expect(handler.grants.isEmpty)
+            #expect(writes == (failure == .allWrites ? tasks.count : 0))
+            return
+        }
+        #expect(handler.grants[rule.scope]?.uses == expected)
+        #expect(handler.reuses == expected - 1)
+
+        // A signer rejecting the shared context after a successful use must
+        // invalidate the grant. The next request needs a new approval.
+        let store = try #require(list.stores.first?.base as? Stub.Store)
+        let agent = Agent(storeList: list, certificateStore: .init(), authenticationHandler: handler)
+        store.shouldThrow = true
+        #expect(await agent.handle(request: request, provenance: peer, hosts: nil) == Constants.Responses.requestFailure)
+        #expect(handler.grants.isEmpty)
+        store.shouldThrow = false
+        handler.challenge = { _, _, _ in true }
+        #expect(await agent.handle(request: request, provenance: peer, hosts: nil) != Constants.Responses.requestFailure)
+        #expect(handler.confirmations == 2)
+    }
+
     @Test func lockBetweenSigningAndDeliveryDiscardsResult() async throws {
         let list = await storeList(with: [Constants.Secrets.ecdsa256Secret])
         let handler = AuthenticationHandler(settingsStore: .init(), testing: [])

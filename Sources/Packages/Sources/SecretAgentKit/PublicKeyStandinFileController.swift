@@ -47,7 +47,10 @@ public final class PublicKeyFileStoreController: Sendable {
         }
         guard clear else { return }
         let entries = try manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey])
-        for entry in entries where files[entry.path(percentEncoded: false)] == nil {
+        // Directory enumeration may resolve a symlink in a parent of directory.
+        // All generated files are immediate children, so compare their names.
+        let published = Set(files.keys.map { URL(filePath: $0).lastPathComponent })
+        for entry in entries where !published.contains(entry.lastPathComponent) {
             let name = entry.lastPathComponent
             guard name.hasSuffix(suffix), name.count == 32 + suffix.count,
                   name.prefix(32).allSatisfy(\.isHexDigit) else { continue }

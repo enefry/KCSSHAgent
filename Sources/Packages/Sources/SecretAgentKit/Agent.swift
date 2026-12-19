@@ -134,26 +134,29 @@ import SSHProtocolKit
         let context = try await authenticationHandler.authenticatedContext(for: request,
             context: authenticationHandler.context(for: request))
         defer { authenticationHandler.release(context, for: request) }
+        guard connected() else { throw CancellationError() }
+        try requireSameIdentity()
+        try authenticationHandler.validate(request, context: context, generation: generation)
+        let result: Data
         do {
-            guard connected() else { throw CancellationError() }
-            try requireSameIdentity()
-            try authenticationHandler.validate(request, context: context, generation: generation)
-            let result = try await store.sign(data: input.dataToSign.raw, with: secret, for: provenance,
-                                              target: target, context: context?.laContext)
-            let payload = signatureWriter.data(secret: secret, signature: result)
-            try await witness?.witness(accessTo: secret, from: store, by: provenance, target: target,
-                                       offerPersistence: false)
-            let response = (SSHAgent.Response.agentSignResponse.data + payload).lengthAndData
-            guard connected() else { throw CancellationError() }
-            try requireSameIdentity()
-            try authenticationHandler.validate(request, context: context, generation: generation)
-            try deliver(response)
-            authenticationHandler.signed(request)
-            return response
+            result = try await store.sign(data: input.dataToSign.raw, with: secret, for: provenance,
+                                          target: target, context: context?.laContext)
         } catch {
-            authenticationHandler.failed(request, context: context)
+            // A failed signer may no longer accept this context. A disconnected
+            // socket or an unsuccessful write only abandons this delivery.
+            if !(error is CancellationError) { authenticationHandler.signingFailed(request, context: context) }
             throw error
         }
+        let payload = signatureWriter.data(secret: secret, signature: result)
+        try await witness?.witness(accessTo: secret, from: store, by: provenance, target: target,
+                                   offerPersistence: false)
+        let response = (SSHAgent.Response.agentSignResponse.data + payload).lengthAndData
+        guard connected() else { throw CancellationError() }
+        try requireSameIdentity()
+        try authenticationHandler.validate(request, context: context, generation: generation)
+        try deliver(response)
+        authenticationHandler.signed(request)
+        return response
     }
 
     private func reloadEmptyStores() async {

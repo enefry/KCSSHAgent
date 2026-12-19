@@ -91,7 +91,10 @@ actor VaultRepository {
         }
         let device = try storage.read(.device, h.account)
         let mode = try device.map { try JSONDecoder().decode(DeviceWrap.self, from: $0).mode } ?? .password
-        let headerKnown = try storage.read(.anchor, h.account) == Data.be(h.revision) + h.bytes.digest
+        // header() has checked the revision against this Mac's checkpoint. A newer
+        // password wrap must still be authenticated at unlock, but it does not
+        // change the public identities that this Mac has already verified.
+        let knownVault = try storage.read(.anchor, h.account) != nil
         var entries = [VaultEntry]()
         var fingerprints = Set<String>()
         var index = try PublicationIndex(header: h, storage: storage)
@@ -111,7 +114,7 @@ actor VaultRepository {
             let published = entryKnown && index.allows(key.secret)
             if published { confirmed.insert(id) }
             entries.append(VaultEntry(secret: key.secret, note: key.note, hasSecretNote: key.hasSecretNote,
-                                      algorithm: key.algorithm, enabled: headerKnown && published))
+                                      algorithm: key.algorithm, enabled: knownVault && published))
         }
         // Commit only after checking the entire scan. A read error cannot be
         // interpreted as remote removal. A changed header alone preserves choices.
@@ -323,7 +326,11 @@ actor VaultRepository {
 
     func sign(_ data: Data, secret: VaultSecret, field: SymmetricKey, expected: Data) throws -> Data {
         let key = try record(secret, expected: expected)
-        guard try PublicationIndex(header: current(expected).envelope, storage: storage).allows(secret) else { throw VaultError.revoked }
+        let header = try current(expected).envelope
+        // Publishing an unchanged public key never authorizes a cached field
+        // to sign against a password wrap we have not yet verified.
+        guard try storage.read(.anchor, header.account) == Data.be(header.revision) + expected else { throw VaultError.locked }
+        guard try PublicationIndex(header: header, storage: storage).allows(secret) else { throw VaultError.revoked }
         try Task.checkCancellation()
         let result = try key.sign(data, fieldKey: field)
         _ = try record(secret, expected: expected)

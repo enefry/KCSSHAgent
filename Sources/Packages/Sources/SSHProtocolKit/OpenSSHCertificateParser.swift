@@ -8,7 +8,7 @@ public protocol OpenSSHCertificateParserProtocol {
 public struct OpenSSHCertificateParser: OpenSSHCertificateParserProtocol, Sendable {
 
     public init() {
-        assert(Bundle.main.bundleURL.pathExtension == "xpc" || ProcessInfo.processInfo.processName == "xctest", "Potentially unsafe parsing code should run in an XPC service")
+        assertParserHost()
     }
 
     public func parse(data: Data) throws(OpenSSHCertificateError) -> OpenSSHCertificate {
