@@ -1,3 +1,4 @@
+#if os(macOS)
 import Foundation
 import Observation
 import Security
@@ -156,3 +157,4 @@ extension NSNotification.Name {
     public static let certificateStoreReloaded = NSNotification.Name(KCSSHIdentifier.base + ".certificateStore.reloaded")
 
 }
+#endif

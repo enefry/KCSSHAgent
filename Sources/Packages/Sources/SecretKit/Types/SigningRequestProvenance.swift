@@ -1,5 +1,4 @@
 import Foundation
-import AppKit
 
 /// Describes the chain of applications that requested a signature operation.
 public struct SigningRequestProvenance: Hashable, Sendable {

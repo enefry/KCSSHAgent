@@ -17,11 +17,15 @@ package enum KCSSHIdentifier {
 /// The Agent's own signed app identifier, never the shared group used by the Host.
 public enum AgentKeychain {
     public static let accessGroup: String? = {
+        #if os(macOS)
         guard let bundle = Bundle.main.bundleIdentifier, bundle.hasSuffix(".SecretAgent"),
               let task = SecTaskCreateFromSelf(nil),
               let group = SecTaskCopyValueForEntitlement(task, "com.apple.application-identifier" as CFString, nil) as? String,
               group.hasSuffix("." + bundle), group.count > bundle.count + 1 else { return nil }
         return group
+        #else
+        return nil // The production SSH Agent only exists on macOS.
+        #endif
     }()
 }
 

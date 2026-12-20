@@ -7,7 +7,7 @@ let package = Package(
     name: "SecretivePackages",
     defaultLocalization: "en",
     platforms: [
-        .macOS(.v15)
+        .macOS(.v15), .iOS(.v18)
     ],
     products: [
         .library(name: "VaultKit", targets: ["VaultKit"]),

@@ -24,7 +24,22 @@ protocol VaultStorage: Sendable {
 
 enum PrivateKeychain {
     static func query(_ service: String, sync: Bool, id: String?) throws -> [CFString: Any] {
-        guard let group = AgentKeychain.accessGroup else { throw VaultError.signing }
+        let group: String
+        if let agent = AgentKeychain.accessGroup {
+            group = agent
+        } else {
+            #if DEBUG
+            // The standalone verifier has its own app ID on both platforms.
+            // It may only open the disposable verification namespace.
+            guard service.hasPrefix("verification."),
+                  let id = Bundle.main.bundleIdentifier, id.hasSuffix(".SyncCheck"),
+                  let own = Bundle.main.object(forInfoDictionaryKey: "SyncCheckGroup") as? String,
+                  own.hasSuffix("." + id), own.count > id.count + 1 else { throw VaultError.signing }
+            group = own
+            #else
+            throw VaultError.signing
+            #endif
+        }
         var q: [CFString: Any] = [
             kSecClass: kSecClassGenericPassword,
             kSecUseDataProtectionKeychain: true,

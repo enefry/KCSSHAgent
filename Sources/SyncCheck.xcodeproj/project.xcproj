@@ -1,0 +1,65 @@
+{
+  "organization": "KCSSH",
+  "localizations": { "development": "zh-Hans", "supported": ["zh-Hans", "en"] },
+  "default-configuration": "Debug",
+  "configurations": [{ "name": "Debug", "file": "Config/Config.xcconfig" }],
+  "files": [
+    { "path": "Packages" },
+    { "kind": "group", "path": "Config", "children": [{ "path": "Config.xcconfig" }] },
+    { "kind": "group", "path": "SyncCheck", "children": [
+      { "path": "SyncCheckApp.swift", "target-membership": ["SyncCheck/compile-sources"] },
+      { "path": "SyncRound.swift", "target-membership": ["SyncCheck/compile-sources"] },
+      { "path": "SyncCheck.entitlements" },
+      { "path": "Info.plist" }
+    ] },
+    { "kind": "group", "name": "Products", "children": [
+      { "path": "<PRODUCTS>/SyncCheck.app", "id": "105D5F12BA6648DE86010301", "type": "wrapper.application", "index": false }
+    ] }
+  ],
+  "targets": [{
+    "name": "SyncCheck",
+    "id": "105D5F12BA6648DE86010302",
+    "product": "Products/SyncCheck.app",
+    "product-type": "application",
+    "build-phases": ["compile-sources", "frameworks", "resources"],
+    "package-product-members": [
+      { "product-name": "VaultKit", "build-phase": { "build-phase": "frameworks" } },
+      { "product-name": "SecretKit", "build-phase": { "build-phase": "frameworks" } }
+    ],
+    "build-settings": {
+      "CODE_SIGN_ENTITLEMENTS": "SyncCheck/SyncCheck.entitlements",
+      "CODE_SIGN_STYLE": "Automatic",
+      "CODE_SIGN_IDENTITY": "Apple Development",
+      "DEVELOPMENT_TEAM": "34PEP7YC95",
+      "ENABLE_APP_SANDBOX[sdk=macosx*]": "YES",
+      "CURRENT_PROJECT_VERSION": "1",
+      "MARKETING_VERSION": "1.0",
+      "PRODUCT_BUNDLE_IDENTIFIER": "$(SECRETIVE_BASE_BUNDLE_ID).SyncCheck",
+      "PRODUCT_NAME": "SyncCheck",
+      "INFOPLIST_FILE": "SyncCheck/Info.plist",
+      "GENERATE_INFOPLIST_FILE": "YES",
+      "INFOPLIST_KEY_CFBundleDisplayName": "KCSSH Sync",
+      "INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphone*]": "YES",
+      "INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphone*]": "YES",
+      "TARGETED_DEVICE_FAMILY": "1",
+      "SUPPORTED_PLATFORMS": "iphoneos iphonesimulator macosx",
+      "SUPPORTS_MACCATALYST": "NO",
+      "SDKROOT": "auto"
+    }
+  }],
+  "build-settings": {
+    "ALWAYS_SEARCH_USER_PATHS": "NO",
+    "ENABLE_TESTABILITY": "YES",
+    "IPHONEOS_DEPLOYMENT_TARGET": "18.0",
+    "MACOSX_DEPLOYMENT_TARGET": "15.0",
+    "ONLY_ACTIVE_ARCH": "YES",
+    "STRING_CATALOG_GENERATE_SYMBOLS": "YES",
+    "SWIFT_ACTIVE_COMPILATION_CONDITIONS": "DEBUG",
+    "SWIFT_OPTIMIZATION_LEVEL": "-Onone",
+    "SWIFT_STRICT_MEMORY_SAFETY": "YES",
+    "SWIFT_TREAT_WARNINGS_AS_ERRORS": "YES",
+    "SWIFT_VERSION": "6.0"
+  },
+  "last-upgrade": "27.0",
+  "last-swift-update": "27.0"
+}

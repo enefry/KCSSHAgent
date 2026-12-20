@@ -1,5 +1,4 @@
 import Foundation
-import AppKit
 
 /// Describes the target of the signature operation.
 public enum SigningRequestTarget: Sendable, Hashable {
