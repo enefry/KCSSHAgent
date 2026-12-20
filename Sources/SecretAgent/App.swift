@@ -333,8 +333,7 @@ extension EnvironmentValues {
                 default: break
                 }
                 guard generation == handler.generation, sessionActive else { return }
-                await agent.handle(request: request, provenance: session.provenance, hosts: hosts,
-                                   received: received, connected: session.connected, deliver: session.write)
+                await agent.handle(request: request, session: session, hosts: hosts, received: received)
             }
         } catch { return }
     }

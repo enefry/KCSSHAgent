@@ -59,14 +59,11 @@ enum SocketFailure: Error { case invalid, closed }
                 guard let file = notification.userInfo?[NSFileHandleNotificationFileHandleItem] as? FileHandle else { continue }
                 var user: uid_t = 0
                 var group: gid_t = 0
-                var value: Int32 = 1
                 guard unsafe getpeereid(file.fileDescriptor, &user, &group) == 0, user == geteuid(),
-                      unsafe setsockopt(file.fileDescriptor, SOL_SOCKET, SO_NOSIGPIPE, &value,
-                                        socklen_t(MemoryLayout<Int32>.size)) == 0 else {
+                      let session = try? Session(fileHandle: file) else {
                     try? file.close()
                     continue
                 }
-                let session = Session(fileHandle: file)
                 if case .enqueued = continuation.yield(session) { continue }
                 session.close()
             }
@@ -89,11 +86,18 @@ enum SocketFailure: Error { case invalid, closed }
         private var reader: Task<Void, Never>?
         private var closed = false
 
-        init(fileHandle: FileHandle) {
+        init(fileHandle: FileHandle) throws {
+            let fd = fileHandle.fileDescriptor
+            let flags = fcntl(fd, F_GETFL)
+            var value: Int32 = 1
+            guard flags >= 0, fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0,
+                  unsafe setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &value, socklen_t(MemoryLayout<Int32>.size)) == 0
+            else { throw SocketFailure.invalid }
             self.fileHandle = fileHandle
             provenance = SigningRequestTracer().provenance(from: fileHandle, includeHost: true)
             (frames, continuation) = AsyncStream.makeStream(bufferingPolicy: .bufferingOldest(32))
             reader = Task { [weak self] in
+                guard self?.closed == false else { return }
                 let events = NotificationCenter.default.notifications(named: .NSFileHandleDataAvailable, object: fileHandle)
                 fileHandle.waitForDataInBackgroundAndNotify()
                 var buffer = SSHFrames()
@@ -116,15 +120,45 @@ enum SocketFailure: Error { case invalid, closed }
             return provenance.chain == SigningRequestTracer().provenance(from: fileHandle, includeHost: true).chain
         }
 
-        public func write(_ data: Data) throws {
+        private func send(_ data: Data, from offset: Int) throws -> Int {
             guard !closed else { throw SocketFailure.closed }
-            // Do not block revocation or the main runloop on a slow client.
             let sent = unsafe data.withUnsafeBytes { buffer in
-                unsafe Darwin.send(fileHandle.fileDescriptor, buffer.baseAddress, buffer.count, MSG_DONTWAIT)
+                unsafe Darwin.send(fileHandle.fileDescriptor, buffer.baseAddress?.advanced(by: offset),
+                                   buffer.count - offset, MSG_DONTWAIT)
             }
-            guard sent == data.count else {
+            if sent > 0 { return sent }
+            if sent < 0 && (errno == EAGAIN || errno == EINTR) { return 0 }
+            throw SocketFailure.closed
+        }
+
+        /// Final signature delivery must not suspend between validation and accounting.
+        func writeImmediately(_ data: Data) throws {
+            do {
+                guard try send(data, from: 0) == data.count else { throw SocketFailure.closed }
+            } catch { close(); throw error }
+        }
+
+        /// The session loop awaits the entire identity list before reading another request.
+        /// Bound the whole frame, even if a slow reader occasionally makes progress.
+        public func write(_ data: Data) async throws {
+            let limit = ContinuousClock.now + .seconds(1)
+            var offset = 0
+            var delay = 1
+            do {
+                guard (1...262_148).contains(data.count) else { throw SocketFailure.invalid }
+                while offset < data.count {
+                    try Task.checkCancellation()
+                    guard ContinuousClock.now < limit else { throw SocketFailure.closed }
+                    let sent = try send(data, from: offset)
+                    offset += sent
+                    if sent == 0 {
+                        try await Task.sleep(for: .milliseconds(delay))
+                        delay = min(delay * 2, 16)
+                    } else { delay = 1 }
+                }
+            } catch {
                 close()
-                throw SocketFailure.closed
+                throw error
             }
         }
 

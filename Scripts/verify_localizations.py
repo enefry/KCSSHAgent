@@ -69,7 +69,7 @@ def main():
         apps = [app, agent]
         packages = [agent / "Contents/Resources" / f"SecretivePackages_{name}.bundle"
                     for name in ("SecretKit", "SecretAgentKit", "VaultKit",
-                                 "SecureEnclaveSecretKit", "SmartCardSecretKit")]
+                                 "SecureEnclaveSecretKit")]
     errors = check_catalog(SOURCES / "Packages/Resources/Localizable.xcstrings", apps + packages)
     errors += check_catalog(SOURCES / "Secretive/InfoPlist.xcstrings", apps)
     for error in errors:

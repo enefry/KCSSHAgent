@@ -84,6 +84,9 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
         let baseline: ResolvedPolicy
         let approvedMinutes: Int
         var context: (any AuthenticationContextProtocol)?
+        // Only an immediate recovery may accept a late pre-sign expiry from
+        // the previous context. A fresh approval starts a separate grant.
+        var restoredFrom: UUID?
         public var needsUnlock: Bool { context == nil }
         public var remaining: Int { max(0, Int(ContinuousClock.now.duration(to: expiry).components.seconds)) }
     }
@@ -165,23 +168,32 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
         }
         // Save waiters have no approval yet. They must resolve the new policy
         // themselves, including a newly committed grant or an immediate denial.
-        for (id, item) in activeRequests where saveWaiters[id] == nil && !approvals.reassessing.contains(id)
-            && old.resolve(item).policy != updated.resolve(item).policy {
-            reject(id)
-        }
+        var changed = Set(activeRequests.compactMap { id, item in
+            saveWaiters[id] == nil && !approvals.reassessing.contains(id) &&
+                old.resolve(item).policy != updated.resolve(item).policy ? id : nil
+        })
         snapshot = next
         if interactive {
-            approvals.refreshWaiting { request, offer in
+            let waiting = approvals.refreshWaiting(changed: changed) { request, offer, policyChanged in
                 guard let item = activeRequests[request.id], let key = item.key else { return nil }
                 let before = old.resolve(item)
                 let after = updated.resolve(item)
+                if policyChanged {
+                    // A restricted request has no exact scope. It can still be
+                    // denied, and must go through the normal denial path.
+                    guard item.authenticationScope != nil, !waitsForSave(request) else { return nil }
+                    return approvalPlan(request, item: item, original: after.policy, restoring: nil)
+                }
                 // Only a panel offering group saves depends on the other members.
                 let groupChanged = offer.canSave && previous.saveGroups(for: key, in: old) != next.saveGroups(for: key, in: updated)
                 guard groupChanged || before.sources != after.sources ||
                         before.retained.isEmpty != after.retained.isEmpty else { return nil }
                 return approvalPlan(request, item: item, original: after.policy, restoring: nil, mode: offer.mode)
             }
+            changed.subtract(waiting)
         }
+        // Started challenges and signatures remain bound to their original decision.
+        for id in changed { reject(id) }
         wakeSaveWaiters()
         rules = next.rules.compactMap(AuthorizationRule.init(displaying:))
     }
@@ -238,6 +250,7 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
     public var isPaused: Bool { !suspensions.isEmpty }
     private enum Recovery: Error { case expired }
     private struct Flight {
+        let providerRecovery: Bool
         let id: UUID
         let rule: AuthorizationRule
         let context: any AuthenticationContextProtocol
@@ -249,6 +262,7 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
         var waiters: [UUID: CheckedContinuation<Void, any Error>] = [:]
     }
     private var flights: [AuthorizationScope: Flight] = [:]
+    @ObservationIgnored private var providerRecoveries = [UUID: UUID]()
 
     private var executing = [UUID: SignatureRequest]()
     private var rejected = Set<UUID>()
@@ -428,6 +442,7 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
     }
 
     public func expire() {
+        var expired = Set<UUID>()
         for (scope, grant) in grants where grant.expiry <= now() {
             if flights[scope]?.restoring == grant.id {
                 grants.removeValue(forKey: scope)
@@ -435,8 +450,14 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
             } else {
                 grants.removeValue(forKey: scope)
                 invalidate(grant.context?.laContext)
-                if interactive { approvals.reassess(restoring: true) { AuthorizationScope($0) == scope } }
+                if interactive && grant.needsUnlock { expired.insert(grant.id) }
             }
+        }
+        guard !expired.isEmpty else { return }
+        approvals.expireRestorations(expired) { request in
+            guard let item = activeRequests[request.id], !waitsForSave(request) else { return nil }
+            let original = baseline(request, rule: rule(for: request))
+            return approvalPlan(request, item: item, original: original, restoring: nil)
         }
     }
 
@@ -713,7 +734,8 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
                 if flights[scope] == nil {
                     let previous = grants[scope]
                     let task = evaluation(context, request: request, rule: rule, deadline: deadline)
-                    flights[scope] = Flight(id: id, rule: rule, context: context, task: task,
+                    flights[scope] = Flight(providerRecovery: previous != nil && providerRecoveries[request.id] == previous?.id,
+                                           id: id, rule: rule, context: context, task: task,
                                            choice: choices[request.id], restoring: previous?.id, baseline: baseline, generation: generation)
                     Task {
                         let result = await task.result
@@ -762,7 +784,8 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
             grants[scope] = Grant(id: id, rule: rule, uses: prior?.uses ?? 0,
                                   pending: prior == nil ? ids : [], lastUse: prior?.lastUse,
                                   expiry: prior?.expiry ?? now().advanced(by: .seconds(30)),
-                                  baseline: flight.baseline, approvedMinutes: rule.minutes, context: flight.context)
+                                  baseline: flight.baseline, approvedMinutes: rule.minutes, context: flight.context,
+                                  restoredFrom: flight.providerRecovery ? flight.restoring : nil)
             if let choice = flight.choice {
                 for requestID in ids { choices[requestID] = choice }
             }
@@ -778,14 +801,28 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
     }
 
     /// Called only when a provider explicitly reports that no signature was made.
-    func recoverAccess(for request: SignatureRequest, old: (any AuthenticationContextProtocol)?) async throws -> any AuthenticationContextProtocol {
-        let scope = AuthorizationScope(request)
-        guard var grant = grants[scope], grant.uses > 0 else { throw PolicyFailure.unavailable }
-        if let previous = grant.context, previous.laContext === old?.laContext {
+    func recoverAccess(for request: SignatureRequest, signingGrant: UUID?,
+                       generation: UUID) async throws -> any AuthenticationContextProtocol {
+        let current = try checkedRule(for: request, generation: generation)
+        let scope = current.scope
+        guard let signingGrant, var grant = grants[scope], grant.uses > 0, grant.expiry > now(),
+              grant.baseline == baseline(request, rule: current) else { throw PolicyFailure.unavailable }
+        if grant.id != signingGrant {
+            guard grant.restoredFrom == signingGrant, grant.context != nil else { throw CancellationError() }
+        } else if let previous = grant.context {
             invalidate(previous.laContext)
             grant.context = nil
             grants[scope] = grant
+        } else if !approvals.isRecoveringAccess(signingGrant) &&
+                    !(flights[scope]?.restoring == signingGrant && flights[scope]?.providerRecovery == true) {
+            // The user already dismissed this round. A late provider response
+            // must not bring back its prompt.
+            throw CancellationError()
         }
+        // Only the round started by this provider failure can also serve
+        // outstanding calls. A later manual unlock is a separate round.
+        providerRecoveries[request.id] = signingGrant
+        defer { providerRecoveries[request.id] = nil }
         guard let restored = try await authenticatedContext(for: request, context: context(for: request))
         else { throw CancellationError() }
         return restored
@@ -801,20 +838,28 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
         AuthenticationContext(secret: request.secret, requests: [request], force: policy != nil || rule(for: request).minutes > 0)
     }
 
-    func validate(_ request: SignatureRequest, context: (any AuthenticationContextProtocol)?, generation: UUID) throws {
+    private func checkedRule(for request: SignatureRequest, generation: UUID) throws -> AuthorizationRule {
         try Task.checkCancellation()
         try checkPolicy()
         guard generation == self.generation, !rejected.contains(request.id),
-              deadlines[request.id].map({ ContinuousClock.now < $0 }) ?? true, let context else { throw CancellationError() }
+              deadlines[request.id].map({ ContinuousClock.now < $0 }) ?? true else { throw CancellationError() }
         let current = rule(for: request)
         guard !current.denied else { throw PolicyFailure.denied }
+        return current
+    }
+
+    @discardableResult
+    func validate(_ request: SignatureRequest, context: (any AuthenticationContextProtocol)?, generation: UUID) throws -> UUID? {
+        let current = try checkedRule(for: request, generation: generation)
+        guard let context else { throw CancellationError() }
         let scope = current.scope
         if let grant = pendingSave(for: request)?.approval ?? grants[scope],
            let stored = grant.context, stored.laContext === context.laContext {
             guard grant.expiry > now(), grant.baseline == baseline(request, rule: current) else { throw CancellationError() }
-            return
+            return grant.id
         }
         guard context.valid(for: request), (choices[request.id]?.minutes ?? current.minutes) == 0 else { throw CancellationError() }
+        return nil
     }
 
     func signed(_ request: SignatureRequest) {
@@ -1180,7 +1225,8 @@ extension AuthenticationHandler {
         let state = snapshot
         var offer = ApprovalBatch.Offer(mode: .restricted, minutes: 0, maximum: 0)
         if let restoring {
-            offer = .init(mode: .restore, minutes: restoring.approvedMinutes, restoringGrant: restoring.id)
+            offer = .init(mode: .restore, minutes: restoring.approvedMinutes, restoringGrant: restoring.id,
+                          providerRecovery: providerRecoveries[request.id] == restoring.id)
         } else if let exact = item.authenticationScope {
             let resolver = state.resolver
             let resolution = resolver.resolve(item)
@@ -1278,7 +1324,7 @@ extension AuthenticationHandler {
         if let prior {
             guard grants[scope]?.id == prior.id else { throw CancellationError() }
             if prior.expiry <= now() {
-                grants.removeValue(forKey: scope)
+                expire()
                 throw ReassessApproval()
             }
         }
@@ -1290,7 +1336,8 @@ extension AuthenticationHandler {
             grants[scope] = Grant(id: batch.id, rule: rule, uses: prior?.uses ?? 0,
                                   pending: prior == nil ? live : [], lastUse: prior?.lastUse,
                                   expiry: prior?.expiry ?? now().advanced(by: approvalTimeout), baseline: original,
-                                  approvedMinutes: minutes, context: context)
+                                  approvedMinutes: minutes, context: context,
+                                  restoredFrom: batch.offer.providerRecovery ? restoring : nil)
             approvals.reassess { AuthorizationScope($0) == scope }
         }
         return context

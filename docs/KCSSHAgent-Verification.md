@@ -380,6 +380,45 @@ swift test --package-path Sources/Packages --scratch-path "$PWD/.noindex/SwiftPM
 
 新增 3 项专项测试连续复跑 5 轮通过。SwiftPM 子包和 Xcode `PackageTests` 各通过 178 项，根包通过 34 项，覆盖有重叠。开发签名版用内存库完成 23 个离屏场景、6 次本机私有管道 SSH 登录和 22 份 P-384 签名验证。普通 Debug 构建已恢复，主程序与内嵌 Agent 均通过严格签名校验，内嵌 Agent 的可执行文件和调试动态库均未检出专用测试入口。
 
+### 提交 `f56bd74` 后的凭据恢复复审
+
+| 场景 | 修复前 | 修复后 |
+| --- | --- | --- |
+| 两个请求共用一份已生效的授权，密钥提供方分别报告凭据失效且尚未签名 | 第二个回调在恢复期间或成功后到达，第二个请求均失败 | 同一轮只认证一次。两个请求各重试一次，原授权截止时间不变 |
+| 同一批两个请求在恢复中到期，后面还有可直接认证的请求 | 后排请求先启动认证 | 定时检查或恢复回调发现到期时，原批次就地转为新审批，保留请求期限和队列顺序，丢弃旧恢复结果 |
+
+并发测试通过 `Agent.handle` 和可控制回调顺序的测试存储执行。交互与非交互路径各覆盖恢复中、恢复后、用户取消、取消后新请求独立解锁及主动撤销五种情况。取消后重新解锁的场景在第一版修复中仍会重试旧请求，现已限定到同一轮恢复。只有提供方明确报告签名尚未开始时才允许重试，签名错误和交付失败继续沿用原处理流程。
+
+```bash
+swift test --package-path Sources/Packages --scratch-path "$PWD/.noindex/SwiftPM-Packages" \
+  --filter 'concurrentProviderExpiry|expiredRecoveryKeepsPriority|reauthenticationOnExpiry|interactiveRecoveryShares|retryOnlyWhenProvider|expiresDuringRecovery'
+```
+
+新增的 2 项参数化测试覆盖 12 组场景，连续复跑 5 轮均通过。SwiftPM 子包和 Xcode `PackageTests` 各通过 180 项，根包通过 34 项，三者覆盖有重叠。开发签名版使用内存测试库完成 23 个离屏场景、6 次本机私有管道 SSH 登录和 22 份 P-384 签名验证。已恢复普通 Debug 构建，主程序与内嵌 Agent 均通过严格签名校验，Agent 可执行文件和调试动态库均未检出 `--signed-checks` 参数。
+
+### 提交 `f56bd74` 后的 OpenSSH 兼容性与应用授权复审
+
+| 检查项 | 回归方法与判定 |
+| --- | --- |
+| Unix 套接字 | 用真实 `AF_UNIX` 流套接字填满写缓冲。签名必须立即交付或关闭连接。身份列表可分段写入，整帧超时 1 秒。逐项比对 160 把 P-384 公钥及注释，并验证 262,148 字节边界帧。 |
+| 会话绑定 | 用 Security 和 CryptoKit 生成 RSA SHA-256、RSA SHA-512、P-521 签名，经过请求序列化再交给 Agent。篡改、重复绑定和 RSA SHA-1 均拒绝，未知主机算法单独提示且不能复用授权。 |
+| 规则变更 | 修复前管理端新增允许规则会丢失等待批次，分组同步拒绝会返回取消。现在直接认证与快速确认都保留成员、顺序和原截止时间。等待中的拒绝记录为策略拒绝，已开始认证或签名的请求仍撤销。 |
+| 本地化 | 113 个审批与管理词条补齐 8 种语言，另加主机算法提示。Release、Nightly 和 Oneoff 在归档后、上传前检查编译后的资源。 |
+| 证书 | 用系统 `ssh-keygen` 分别以 Ed25519、RSA 和 ECDSA P-521 CA 签发 Ed25519 与 ECDSA P-384 用户证书。检查公钥、CA 编码、证书匹配、签名请求还原及单次审批限制。此处检查证书格式与密钥匹配，未将 CA 设为信任来源。 |
+
+```bash
+swift test --package-path Sources/Packages --scratch-path "$PWD/.noindex/SwiftPM-Packages"
+swift test --scratch-path "$PWD/.noindex/SwiftPM"
+IDEEnableNewPackagePIFBuilder=NO xcodebuild -project Sources/Secretive.xcodeproj \
+  -derivedDataPath "$PWD/.noindex/DerivedData" -scheme Secretive -configuration Release \
+  -destination 'generic/platform=macOS' CODE_SIGNING_ALLOWED=NO build
+python3 -I Scripts/verify_localizations.py "$PWD/.noindex/DerivedData/Build/Products/Release/KCSSH.app"
+```
+
+上述四条命令均以 0 退出。最终 SwiftPM 子包通过 192 项，根包通过 36 项，覆盖有重叠。无签名 Release 主程序与 Agent 均包含 x86_64、arm64 和 arm64e。产物校验覆盖 573 个词条、6 个本地化资源包和 2 份 InfoPlist，11 种语言完整，另有 4 种语言部分支持。
+
+额外使用开发签名版与内存测试库验证 XPC、23 个离屏界面场景、10 个进程并发审批、6 次私有管道 SSH 登录和 22 份 P-384 签名。普通 Debug 已恢复，主程序和内嵌 Agent 均通过严格签名校验，内嵌 Agent 可执行文件和调试动态库未检出 `--signed-checks`。发布工作流仅在本地核对了步骤顺序和校验脚本，未触发远端发布。
+
 ## 仍需真机验收
 
 1. 普通签名版还需完整验收登录项注册与开机启动、菜单栏、从设置页取消设备登记、备份文件选择及保存、系统横幅和拒绝通知后的行为。

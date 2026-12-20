@@ -22,6 +22,21 @@ import SSHProtocolKit
         self.witness = witness
     }
 
+    /// Only identity lists can require more than a socket buffer. Keep signed
+    /// responses synchronous so a revoked signature can never be flushed later.
+    @discardableResult
+    public func handle(request: SSHAgent.Request, session: SocketController.Session,
+                       hosts: [Data: String]?, received: ContinuousClock.Instant = .now) async -> Data {
+        if case .requestIdentities = request {
+            let response = await handle(request: request, provenance: session.provenance, hosts: hosts, received: received)
+            do { try await session.write(response) }
+            catch { return SSHAgent.Response.agentFailure.data.lengthAndData }
+            return response
+        }
+        return await handle(request: request, provenance: session.provenance, hosts: hosts, received: received,
+                            connected: session.connected, deliver: session.writeImmediately)
+    }
+
     /// Final validation and delivery share the same actor turn as revocation.
     @discardableResult
     public func handle(request: SSHAgent.Request, provenance: SigningRequestProvenance,
@@ -42,8 +57,15 @@ import SSHProtocolKit
                 return try await sign(context, provenance: provenance, target: target,
                                       received: received, connected: connected, deliver: deliver)
             case .protocolExtension(.openSSH(.sessionBind(let bind))):
-                // XPC parser emits .empty when signature verification fails.
-                guard binding == nil, bindingIssue == nil, !bind.forwarding, !bind.sessionID.isEmpty,
+                guard binding == nil, bindingIssue == nil else {
+                    bindingIssue = .invalidBinding
+                    throw BindingFailure()
+                }
+                if bind.unsupportedHostKey {
+                    bindingIssue = .unsupportedHostKey
+                    throw BindingFailure()
+                }
+                guard !bind.forwarding, !bind.sessionID.isEmpty,
                       !bind.signature.isEmpty, !bind.hostKey.isEmpty else {
                     bindingIssue = bind.forwarding ? .forwarded : .invalidBinding
                     throw BindingFailure()
@@ -141,7 +163,7 @@ import SSHProtocolKit
         defer { authenticationHandler.release(context, for: request) }
         guard connected() else { throw CancellationError() }
         try requireSameIdentity()
-        try authenticationHandler.validate(request, context: context, generation: generation)
+        let signingGrant = try authenticationHandler.validate(request, context: context, generation: generation)
         let result: Data
         do {
             result = try await store.sign(data: input.dataToSign.raw, with: secret, for: provenance,
@@ -151,8 +173,8 @@ import SSHProtocolKit
             // A socket write, hardware signing failure or unknown error never retries.
             guard connected() else { throw CancellationError() }
             try requireSameIdentity()
-            try authenticationHandler.validate(request, context: context, generation: generation)
-            context = try await authenticationHandler.recoverAccess(for: request, old: context)
+            context = try await authenticationHandler.recoverAccess(for: request, signingGrant: signingGrant,
+                                                                    generation: generation)
             guard connected() else { throw CancellationError() }
             try requireSameIdentity()
             try authenticationHandler.validate(request, context: context, generation: generation)

@@ -643,8 +643,7 @@ import SSHProtocolKit
                     default: throw Failure.unexpected
                     }
                     await vault.reloadSecrets()
-                    let response = await agent.handle(request: request, provenance: session.provenance, hosts: nil,
-                                                      connected: session.connected, deliver: session.write)
+                    let response = await agent.handle(request: request, session: session, hosts: nil)
                     if case .signRequest = request {
                         guard response.count > 5, response[4] == 14 else { throw Failure.unexpected }
                         return
@@ -755,8 +754,7 @@ import SSHProtocolKit
                     default: throw Failure.unexpected
                     }
                     await vault.reloadSecrets()
-                    let response = await agent.handle(request: request, provenance: session.provenance, hosts: nil,
-                                                      connected: session.connected, deliver: session.write)
+                    let response = await agent.handle(request: request, session: session, hosts: nil)
                     guard case .signRequest = request else { continue }
                     if enrollmentPassword != nil && peers.count == 11 {
                         if !userCancelled {

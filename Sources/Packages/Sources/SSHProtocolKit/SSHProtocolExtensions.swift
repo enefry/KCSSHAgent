@@ -61,6 +61,7 @@ extension SSHAgent.ProtocolExtension.OpenSSHExtension {
         public let sessionID: Data
         public let signature: Data
         public let forwarding: Bool
+        public private(set) var unsupportedHostKey = false
 
         public init(hostKey: Data, sessionID: Data, signature: Data, forwarding: Bool) {
             self.hostKey = hostKey
@@ -70,6 +71,12 @@ extension SSHAgent.ProtocolExtension.OpenSSHExtension {
         }
 
         public static let empty = SessionBindContext(hostKey: Data(), sessionID: Data(), signature: Data(), forwarding: false)
+
+        static var unsupported: Self {
+            var result = empty
+            result.unsupportedHostKey = true
+            return result
+        }
 
     }
 

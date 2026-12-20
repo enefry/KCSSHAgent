@@ -51,6 +51,7 @@ public struct AuthorizationScope: Codable, Hashable, Sendable {
             case .target(.unbound): String(localized: .restrictionUnbound)
             case .target(.forwarded): String(localized: .restrictionForwarded)
             case .target(.invalidBinding): String(localized: .restrictionBinding)
+            case .target(.unsupportedHostKey): String(localized: .restrictionUnsupportedHostKey)
             case .target(.certificate): String(localized: .restrictionCertificate)
             case .target(.mismatchedKey): String(localized: .restrictionMismatch)
             case .target(.boundFileSignature): String(localized: .restrictionFile)

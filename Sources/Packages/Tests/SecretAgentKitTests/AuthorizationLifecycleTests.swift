@@ -1,6 +1,8 @@
 import Foundation
 import LocalAuthentication
 import SecretKit
+import CertificateKit
+@testable import SSHProtocolKit
 import Testing
 @testable import SecretAgentKit
 @testable import VaultKit
@@ -15,6 +17,22 @@ private struct LifecycleKey: Secret, AuthorizationKeyProviding {
     var name = "Work"
     var publicKey = Data(repeating: 1, count: 32)
     let attributes = Attributes(keyType: .ed25519, authentication: .presenceRequired)
+}
+
+private struct ExpiringStore: SecretStore {
+    let id = UUID()
+    let name = "Test"
+    let isAvailable = true
+    let secrets: [LifecycleKey]
+    let attempt: @MainActor @Sendable () async throws -> Void
+
+    func reloadSecrets() async {}
+
+    func sign(data: Data, with secret: LifecycleKey, for provenance: SigningRequestProvenance,
+              target: SigningRequestTarget?, context: LAContext?) async throws -> Data {
+        try await attempt()
+        return Data(repeating: 1, count: 64)
+    }
 }
 
 @MainActor final class ClockFixture {
@@ -82,6 +100,70 @@ extension ApprovalFixture {
 }
 
 @MainActor @Suite(.serialized) struct AuthorizationLifecycleTests: ApprovalFixture {
+    enum LateExpiry: CaseIterable { case duringRecovery, afterRecovery, cancelled, afterNewPrompt, revoked }
+
+    @Test(arguments: LateExpiry.allCases, [true, false])
+    func concurrentProviderExpiryUsesSameRecovery(timing: LateExpiry, interactive: Bool) async throws {
+        let h = try handler(.init(rules: [.init(application: app, scope: .all(.signature), decision: .fiveMinutes)]))
+        h.interactive = interactive
+        let first = Gate(), second = Gate(), unlock = Gate()
+        defer { first.finish(); second.finish(); unlock.finish(); h.lock() }
+        let key = LifecycleKey(id: "work")
+        let list = SecretStoreList()
+        var attempts = 0
+        list.add(store: ExpiringStore(secrets: [key]) {
+            attempts += 1
+            if attempts == 2 || attempts == 3 {
+                _ = await (attempts == 2 ? first : second).wait()
+                throw SigningAccessExpired()
+            }
+        })
+        var peer = SigningRequestProvenance(root: .init(pid: 43, processName: "ssh-keygen", appName: nil,
+            iconURL: nil, path: "/usr/bin/ssh-keygen", validSignature: true, parentPID: 42,
+            signingIdentity: "apple:ssh-keygen", startTime: 43))
+        peer.chain.append(try #require(request().provenance.chain.last))
+        let input = SSHAgent.Request.signRequest(.init(keyBlob: OpenSSHPublicKeyWriter().data(secret: key),
+            dataToSign: .init(raw: Data([1]), decoded: .sshSig(.init(namespace: "git", hashAlgorithm: "sha512", hash: Data())))))
+        func sign() async -> Bool {
+            let agent = Agent(storeList: list, certificateStore: CertificateStore(), authenticationHandler: h)
+            return await agent.handle(request: input, provenance: peer, hosts: nil) != SSHAgent.Response.agentFailure.data.lengthAndData
+        }
+        try #require(await sign())
+        let grant = try #require(h.activeGrants.first)
+        h.challenge = { [weak h] _, _, _ in h?.confirmations == 2 ? await unlock.wait() : false }
+        let one = Task { await sign() }
+        try await wait { first.continuation != nil }
+        var returned = false
+        let two = Task {
+            defer { returned = true }
+            return await sign()
+        }
+        try await wait { second.continuation != nil }
+        first.finish()
+        try await wait { unlock.continuation != nil }
+        if timing == .duringRecovery {
+            second.finish()
+            try await wait {
+                returned || h.approvals.panels.first?.count == 2 || h.participantCount(for: grant.rule.scope) == 2
+            }
+            #expect(!returned)
+        }
+        let cancelled = timing == .cancelled || timing == .afterNewPrompt
+        unlock.finish(!cancelled)
+        #expect(await one.value == !cancelled)
+        if timing == .revoked { h.revoke(grant.rule.scope) }
+        if timing == .afterNewPrompt {
+            h.challenge = { _, _, _ in true }
+            try #require(await sign())
+        }
+        second.finish()
+        let both = timing == .duringRecovery || timing == .afterRecovery
+        #expect(await two.value == both)
+        #expect(h.confirmations == (timing == .afterNewPrompt ? 3 : 2) && h.approvals.panels.isEmpty)
+        #expect(attempts == (both ? 5 : timing == .cancelled ? 3 : 4))
+        if timing != .revoked { #expect(h.activeGrants.first?.expiry == grant.expiry) }
+    }
+
     @Test func overlapAndSharedRecoverySurviveOneDisconnect() async throws {
         let clock = ClockFixture()
         let h = try handler(.init(rules: [timed]), clock: clock)
@@ -380,6 +462,19 @@ extension AuthorizationLifecycleTests {
         let denied = try await repository.writeGroup(group, name: "restricted", members: [key], replacing: empty,
                                                      expected: header, master: master)
         let sync = try await repository.groups(expected: header)
+        let queued = try handler(initial)
+        queued.interactive = true
+        queued.matchedMode = { .simple }
+        defer { queued.approvals.rejectAll() }
+        let waiting = Task { try await deliver(queued, request(secret: secret)) }
+        try await wait { queued.approvals.panels.first?.mode == .simple }
+        try #require(queued.receiveGroups(sync))
+        do {
+            try await waiting.value
+            Issue.record("Expected a policy denial")
+        } catch PolicyFailure.denied {}
+        #expect(queued.activity.first?.result == String(localized: .activityDenied))
+        #expect(queued.confirmations == 0 && queued.approvals.panels.isEmpty)
         #expect(h.receiveGroups(sync))
         #expect(throws: CancellationError.self) { try h.validate(item, context: context, generation: epoch) }
         #expect(h.grants[AuthorizationScope(item)] == nil && h.generation == epoch)

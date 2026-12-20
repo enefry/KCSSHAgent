@@ -34,6 +34,8 @@ jobs:
             sed -i '' -e "s|GITHUB_BUILD_URL|github.com/$GITHUB_REPOSITORY/actions/runs/$RUN_ID|g" Sources/Config/Config.xcconfig
     - name: Build
       run: IDEEnableNewPackagePIFBuilder=NO xcrun xcodebuild -project Sources/Secretive.xcodeproj -scheme Secretive -configuration Release -archivePath Archive.xcarchive archive
+    - name: Verify bundled localizations
+      run: python3 -I Scripts/verify_localizations.py Archive.xcarchive/Products/Applications/KCSSH.app
     - name: Move to Artifact Folder
       run: mkdir Artifact; cp -r Archive.xcarchive/Products/Applications/KCSSH.app Artifact
     - name: Upload App to Artifacts

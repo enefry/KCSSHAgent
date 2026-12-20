@@ -28,12 +28,9 @@ public struct OpenSSHCertificateParser: OpenSSHCertificateParserProtocol, Sendab
         let comment = elements.first
         do {
             let dataParser = OpenSSHReader(data: decoded)
-            let publicKeyType = try dataParser.readNextChunkAsString() // Theoretically the same as typeString, but
-                .replacingOccurrences(of: "-cert-v01@openssh.com", with: "")
+            guard try dataParser.readNextChunkAsString() == typeString else { throw OpenSSHReaderError.incorrectFormat }
             _ = try dataParser.readNextChunk() // Nonce
-            let publicKeyCurveName = try dataParser.readNextChunkAsString()
-            let publicKeyData = try dataParser.readNextChunk()
-            let publicKey = OpenSSHCertificate.PublicKey(keyType: publicKeyType, curveName: publicKeyCurveName, data: publicKeyData)
+            let publicKey = try dataParser.certificateKey(type: type.keyIdentifier)
             let serialNumber = try dataParser.readNextBytes(as: UInt64.self, convertEndianness: true)
             let role = try dataParser.readNextBytes(as: UInt32.self, convertEndianness: true)
             _ = role
@@ -45,6 +42,7 @@ public struct OpenSSHCertificateParser: OpenSSHCertificateParserProtocol, Sendab
             }
             let validAfter = try dataParser.readNextBytes(as: UInt64.self, convertEndianness: true)
             let validBefore = try dataParser.readNextBytes(as: UInt64.self, convertEndianness: true)
+            guard validAfter <= validBefore else { throw OpenSSHReaderError.incorrectFormat }
             let validityRange = Date(timeIntervalSince1970: TimeInterval(validAfter))..<Date(timeIntervalSince1970: TimeInterval(validBefore))
             let criticalOptionsReader = try dataParser.readNextChunkAsSubReader()
             var criticalOptions: [String] = []
@@ -65,9 +63,9 @@ public struct OpenSSHCertificateParser: OpenSSHCertificateParserProtocol, Sendab
             _ = try dataParser.readNextChunk() // reserved
             let signingKeyReader = try dataParser.readNextChunkAsSubReader()
             let signingKeyType = try signingKeyReader.readNextChunkAsString()
-            let signingKeyCurveName = try signingKeyReader.readNextChunkAsString()
-            let signingKeyData = try signingKeyReader.readNextChunk()
-            let signingKey = OpenSSHCertificate.PublicKey(keyType: signingKeyType, curveName: signingKeyCurveName, data: signingKeyData)
+            let signingKey = try signingKeyReader.certificateKey(type: signingKeyType)
+            guard signingKeyReader.done, try !dataParser.readNextChunk().isEmpty, dataParser.done
+            else { throw OpenSSHReaderError.incorrectFormat }
 
             return OpenSSHCertificate(
                 type: type,

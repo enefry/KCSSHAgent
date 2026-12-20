@@ -4,6 +4,7 @@ import SecretKit
 import CertificateKit
 
 import CryptoKit
+import Security
 
 func assertParserHost() {
     assert({
@@ -175,6 +176,8 @@ extension SSHAgentInputParser {
                         else { throw AgentParsingError.incorrectSignature }
                         return .openSSH(.sessionBind(.init(hostKey: blob, sessionID: sessionID,
                                                           signature: signature, forwarding: forwarding)))
+                    } catch is UnsupportedHostKey {
+                        return .openSSH(.sessionBind(.unsupported))
                     } catch {
                         return .openSSH(.sessionBind(.empty))
                     }
@@ -194,36 +197,69 @@ extension SSHAgentInputParser {
         }
     }
 
+    private struct UnsupportedHostKey: Error {}
+
+    private static func verifyRSA(_ key: OpenSSHReader, algorithm: String, raw: Data, session: Data) throws -> Bool {
+        let verification: SecKeyAlgorithm
+        switch algorithm {
+        case "rsa-sha2-256": verification = .rsaSignatureMessagePKCS1v15SHA256
+        case "rsa-sha2-512": verification = .rsaSignatureMessagePKCS1v15SHA512
+        default: return false // Includes legacy ssh-rsa (SHA-1).
+        }
+        let (e, n) = try key.rsaComponents()
+        let size = n.count - (n.first == 0 ? 1 : 0)
+        guard key.done, raw.count <= size else { return false }
+
+        // PKCS#1 RSAPublicKey is a DER sequence of modulus, then exponent.
+        // Both components are already canonical signed integers bounded to 16384 bits.
+        func der(_ tag: UInt8, _ bytes: Data) -> Data {
+            let count = bytes.count
+            if count < 128 { return Data([tag, UInt8(count)]) + bytes }
+            if count < 256 { return Data([tag, 0x81, UInt8(count)]) + bytes }
+            return Data([tag, 0x82, UInt8(count >> 8), UInt8(truncatingIfNeeded: count)]) + bytes
+        }
+        let encoded = der(0x30, der(2, n) + der(2, e))
+        let attrs = [kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeyClass: kSecAttrKeyClassPublic]
+        guard let rsa = SecKeyCreateWithData(encoded as CFData, attrs as CFDictionary, nil) else { return false }
+        let signature = Data(repeating: 0, count: size - raw.count) + raw
+        return SecKeyVerifySignature(rsa, verification, session as CFData, signature as CFData, nil)
+    }
+
     static func validHostSignature(_ blob: Data, signature: Data, session: Data) throws -> Bool {
         let key = OpenSSHReader(data: blob)
         let sig = OpenSSHReader(data: signature)
         let type = try key.readNextChunkAsString()
-        guard try sig.readNextChunkAsString() == type else { return false }
+        let algorithm = try sig.readNextChunkAsString()
         let raw = try sig.readNextChunk()
-        guard sig.done else { return false }
+        guard sig.done, !raw.isEmpty, !key.done, !type.isEmpty, !algorithm.isEmpty,
+              type.utf8.allSatisfy({ (33...126).contains($0) }),
+              algorithm.utf8.allSatisfy({ (33...126).contains($0) }) else { return false }
+        if type == "ssh-rsa" { return try verifyRSA(key, algorithm: algorithm, raw: raw, session: session) }
+        guard ["ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521"].contains(type)
+        else { throw UnsupportedHostKey() }
+        guard algorithm == type else { return false }
         if type == "ssh-ed25519" {
             let ed = try Curve25519.Signing.PublicKey(rawRepresentation: key.readNextChunk())
             return key.done && ed.isValidSignature(raw, for: session)
         }
-        guard type == "ecdsa-sha2-nistp256" || type == "ecdsa-sha2-nistp384" else { return false }
         let curve = try key.readNextChunkAsString()
         guard type == "ecdsa-sha2-" + curve else { return false }
         let publicKey = try key.readNextChunk()
         let pair = OpenSSHReader(data: raw)
-        let size = curve == "nistp256" ? 32 : 48
+        let size = curve == "nistp256" ? 32 : (curve == "nistp384" ? 48 : 66)
         func component() throws -> Data {
-            let bytes = try pair.readNextChunk()
-            // A positive SSH mpint permits a single leading zero only to protect the sign bit.
-            guard let first = bytes.first, first < 128, bytes.count <= size + 1,
-                  first != 0 || (bytes.dropFirst().first ?? 0) >= 128 else { throw AgentParsingError.invalidData }
-            let magnitude = bytes.dropFirst(first == 0 ? 1 : 0)
-            guard magnitude.count <= size else { throw AgentParsingError.invalidData }
+            let bytes = try pair.positiveMPInt(maxBytes: size)
+            let magnitude = bytes.drop(while: { $0 == 0 })
             return Data(repeating: 0, count: size - magnitude.count) + magnitude
         }
         let rs = try component() + component()
         guard key.done, pair.done else { return false }
         if size == 32 {
             return try P256.Signing.PublicKey(x963Representation: publicKey)
+                .isValidSignature(.init(rawRepresentation: rs), for: session)
+        }
+        if size == 66 {
+            return try P521.Signing.PublicKey(x963Representation: publicKey)
                 .isValidSignature(.init(rawRepresentation: rs), for: session)
         }
         return try P384.Signing.PublicKey(x963Representation: publicKey)
@@ -236,13 +272,8 @@ extension SSHAgentInputParser {
             let certType = try reader.readNextChunkAsString()
             guard let certType = OpenSSHCertificate.CertificateType(rawValue: certType) else { return nil }
             _ = try reader.readNextChunk() // nonce
-            let curveIdentifier = try reader.readNextChunk()
-            let publicKey = try reader.readNextChunk()
-            let openSSHIdentifier = certType.keyIdentifier
-            return openSSHIdentifier.lengthAndData +
-            curveIdentifier.lengthAndData +
-                publicKey.lengthAndData
-            
+            let key = try reader.certificateKey(type: certType.keyIdentifier)
+            return OpenSSHCertificateWriter().data(publicKey: key)
         } catch {
             return nil
         }

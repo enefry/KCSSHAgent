@@ -51,6 +51,7 @@ public struct OpenSSHCertificate: Sendable, Codable, Equatable, Hashable, Custom
 extension OpenSSHCertificate {
 
     public enum CertificateType: String, Sendable, Codable {
+        case ed25519 = "ssh-ed25519-cert-v01@openssh.com"
         case ecdsa256 = "ecdsa-sha2-nistp256-cert-v01@openssh.com"
         case ecdsa384 = "ecdsa-sha2-nistp384-cert-v01@openssh.com"
         case nistp521 = "ecdsa-sha2-nistp521-cert-v01@openssh.com"

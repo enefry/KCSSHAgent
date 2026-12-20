@@ -3,7 +3,7 @@ import Testing
 import SecretKit
 import CryptoKit
 import LocalAuthentication
-import CertificateKit
+@testable import CertificateKit
 import SSHProtocolKit
 @testable import VaultKit
 @testable import SecretAgentKit
@@ -289,8 +289,7 @@ extension VaultSigningTests {
                 let parser = SSHAgentInputParser()
                 for await data in session.messages {
                     let request = try parser.parse(data: data)
-                    await agent.handle(request: request, provenance: session.provenance, hosts: nil,
-                                       connected: session.connected, deliver: session.write)
+                    await agent.handle(request: request, session: session, hosts: nil)
                 }
             }
         }
@@ -439,7 +438,7 @@ extension VaultSigningTests {
                               let request = try? SSHAgentInputParser().parse(data: frame.data) else { return }
                         if case .signRequest = request { arrivals.append(frame.received) }
                         await agent.handle(request: request, provenance: origin, hosts: nil, received: frame.received,
-                                           connected: session.connected, deliver: session.write)
+                                           connected: session.connected, deliver: session.writeImmediately)
                     }
                 }
                 session.onClose = { job.cancel() }
@@ -483,5 +482,70 @@ extension VaultSigningTests {
             }
         }
         #expect(handler.uses == 12 && handler.reuses == 0)
+    }
+}
+
+extension VaultSigningTests {
+    @Test func openSSHUserCertificates() async throws {
+        let directory = try makeDirectory("certificates")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        func keygen(_ arguments: [String]) async throws {
+            let status = try await Task.detached {
+                let tool = Process()
+                tool.executableURL = URL(filePath: "/usr/bin/ssh-keygen")
+                tool.currentDirectoryURL = directory
+                tool.arguments = ["-q"] + arguments
+                try tool.run()
+                tool.waitUntilExit()
+                return tool.terminationStatus
+            }.value
+            try #require(status == 0)
+        }
+        let vault = VaultStore(storage: EphemeralStorage())
+        let password = "isolated certificate test"
+        try await vault.perform(.initialize(password))
+        for algorithm in [VaultAlgorithm.ed25519, .p384] {
+            try await vault.perform(.create("user", "", "", algorithm), password: password)
+        }
+        try #require(vault.secrets.count == 2)
+        let stores = SecretStoreList()
+        stores.add(store: vault)
+        let certWriter = OpenSSHCertificateWriter()
+        for type in ["ed25519", "rsa", "ecdsa"] {
+            let options = type == "ecdsa" ? ["-b", "521"] : []
+            try await keygen(["-t", type, "-N", "", "-f", type] + options)
+            let line = try String(contentsOf: directory.appending(path: type + ".pub"), encoding: .utf8)
+            let ca = try #require(Data(base64Encoded: String(line.split(separator: " ")[1])))
+            for key in vault.secrets {
+                let name = type + "-" + key.keyType.description.replacingOccurrences(of: "/", with: "-")
+                try Data((key.openSSH + "\n").utf8).write(to: directory.appending(path: name + ".pub"))
+                try await keygen(["-s", type, "-I", "user", "-n", "git", name + ".pub"])
+                let file = try Data(contentsOf: directory.appending(path: name + "-cert.pub"))
+                let cert = try OpenSSHCertificateParser().parse(data: file)
+                #expect(certWriter.data(publicKey: cert.signingKey) == ca)
+                let blob = OpenSSHPublicKeyWriter().data(secret: key)
+                #expect(certWriter.data(publicKey: cert.publicKey) == blob)
+                if key.keyType == .ed25519 {
+                    #expect(cert.type == .ed25519 && cert.publicKey.curveName.isEmpty && blob.count == 51)
+                }
+                let row = Certificate(openSSHCertificate: cert, rawData: file)
+                let certificates = CertificateStore(testCertificates: [row])
+                #expect(certificates.certificates(for: key) == [row])
+                var login = Data([1]).lengthAndData + Data([50]) + "git".lengthAndData
+                login += "ssh-connection".lengthAndData + "publickey".lengthAndData + Data([1])
+                login += cert.type.rawValue.lengthAndData + cert.data.lengthAndData
+                let body = Data([13]) + cert.data.lengthAndData + login.lengthAndData + Data(repeating: 0, count: 4)
+                let parsed = try SSHAgentInputParser().parse(data: body.lengthAndData)
+                guard case .signRequest(let input) = parsed else { Issue.record("Missing sign request"); return }
+                #expect(input.isCertificate && input.keyBlob == blob)
+                let agent = Agent(storeList: stores, certificateStore: certificates,
+                                  authenticationHandler: .init(settingsStore: .init(), testing: []))
+                let target = try agent.resolve(input, hosts: nil)
+                guard case .connection(let info) = target else { Issue.record("Missing login"); return }
+                #expect(info.limitation == .certificate && !info.verified)
+                let item = SignatureRequest(secret: AnySecret(key), provenance: .test, target: target)
+                #expect(PolicyRequest(item).target == nil && !AuthorizationScope(item).reusable)
+            }
+        }
     }
 }

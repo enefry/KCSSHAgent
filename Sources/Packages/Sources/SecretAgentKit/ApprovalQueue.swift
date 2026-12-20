@@ -88,6 +88,7 @@ struct ReassessApproval: Error {}
         let mode: ApprovalPanel.Mode
         let minutes: Int
         var restoringGrant: UUID?
+        var providerRecovery = false
         var maximum = 60
         var sources: [ApprovalRange] = []
         var matchedMinutes: Int?
@@ -103,7 +104,7 @@ struct ReassessApproval: Error {}
     var revision = UUID()
     let offer: Offer
     let scope: ExactAuthenticationScope?
-    let ready: ContinuousClock.Instant
+    let received: ContinuousClock.Instant
     let operation: Operation
     var members: [Member]
     var task: Task<Void, Never>?
@@ -112,11 +113,11 @@ struct ReassessApproval: Error {}
     var selectedRange: ApprovalRange?
 
     init(_ members: [Member], offer: Offer, scope: ExactAuthenticationScope?,
-         ready: ContinuousClock.Instant, operation: @escaping Operation) {
+         received: ContinuousClock.Instant, operation: @escaping Operation) {
         self.members = members
         self.offer = offer
         self.scope = scope
-        self.ready = ready
+        self.received = received
         self.operation = operation
     }
 
@@ -181,9 +182,7 @@ struct ReassessApproval: Error {}
                     batch.members.append(entry)
                     batch.revision = UUID()
                 } else {
-                    let collect = offer.mode == .direct && offer.minutes == 0
-                    let ready = received.advanced(by: collect ? collection : .zero)
-                    batches.append(ApprovalBatch([entry], offer: offer, scope: scope, ready: ready, operation: operation))
+                    batches.append(ApprovalBatch([entry], offer: offer, scope: scope, received: received, operation: operation))
                 }
                 pump()
             }
@@ -230,23 +229,53 @@ struct ReassessApproval: Error {}
 
     /// Replace a stale panel and its captured policy together. Removing and
     /// re-enqueuing would let a later direct authentication start in the gap.
-    func refreshWaiting(_ refresh: (SignatureRequest, ApprovalBatch.Offer) -> ApprovalBatch.Plan?) {
-        for index in batches.indices {
+    func refreshWaiting(changed: Set<UUID>,
+                        _ refresh: (SignatureRequest, ApprovalBatch.Offer, Bool) -> ApprovalBatch.Plan?) -> Set<UUID> {
+        var unapproved = Set<UUID>()
+        for index in batches.indices.reversed() {
             let batch = batches[index]
-            guard batch.task == nil, batch.scope != nil, batch.offer.mode != .restore,
-                  let plan = refresh(batch.members[0].request, batch.offer) else { continue }
+            guard batch.task == nil, batch.offer.mode != .save else { continue }
+            let policyChanged = batch.members.contains { changed.contains($0.id) }
+            guard policyChanged || (batch.scope != nil && batch.offer.mode != .restore) else { continue }
+            if policyChanged { unapproved.formUnion(batch.members.map(\.id)) }
+            guard let plan = refresh(batch.members[0].request, batch.offer, policyChanged) else {
+                // Let the normal policy loop record a denial or wait for a pending save.
+                if policyChanged { finish(batch, .failure(ReassessApproval())) }
+                continue
+            }
             batches[index] = ApprovalBatch(batch.members, offer: plan.offer, scope: batch.scope,
-                                           ready: batch.ready, operation: plan.operation)
+                                           received: batch.received, operation: plan.operation)
+        }
+        pump()
+        return unapproved
+    }
+
+    func isRecoveringAccess(_ grant: UUID) -> Bool {
+        batches.contains { $0.offer.restoringGrant == grant && $0.offer.providerRecovery }
+    }
+
+    /// Replacing all expired unlocks before pumping keeps their live callers
+    /// together and prevents another batch starting between the two prompts.
+    func expireRestorations(_ expired: Set<UUID>, plan: (SignatureRequest) -> ApprovalBatch.Plan?) {
+        for batch in batches {
+            guard let id = batch.offer.restoringGrant, expired.contains(id),
+                  let index = batches.firstIndex(where: { $0 === batch }) else { continue }
+            guard let fresh = plan(batch.members[0].request) else {
+                finish(batch, .failure(ReassessApproval()))
+                continue
+            }
+            batches[index] = ApprovalBatch(batch.members, offer: fresh.offer, scope: batch.scope,
+                                           received: batch.received, operation: fresh.operation)
+            batch.members.removeAll()
+            batch.task?.cancel()
+            batch.invalidate?()
         }
         pump()
     }
 
-    func reassess(restoring: Bool = false, where changed: (SignatureRequest) -> Bool) {
-        for batch in batches where batch.offer.mode != .save {
-            guard changed(batch.members[0].request) else { continue }
-            if restoring ? batch.offer.mode == .restore : batch.task == nil {
-                finish(batch, .failure(ReassessApproval()))
-            }
+    func reassess(where changed: (SignatureRequest) -> Bool) {
+        for batch in batches where batch.offer.mode != .save && batch.task == nil {
+            if changed(batch.members[0].request) { finish(batch, .failure(ReassessApproval())) }
         }
         pump()
     }
@@ -306,7 +335,8 @@ struct ReassessApproval: Error {}
         guard let first = batches.first else { publish(); return }
         var wake = batches.map(\.deadline).min() ?? first.deadline
         if first.task == nil && !first.panel.needsChoice {
-            let remaining = collectionTime().duration(to: first.ready)
+            let collect = first.offer.mode == .direct && first.offer.minutes == 0
+            let remaining = collectionTime().duration(to: first.received + (collect ? collection : .zero))
             if remaining <= .zero {
                 start(first, minutes: first.offer.minutes, range: nil, edited: false)
             } else { wake = min(wake, now.advanced(by: remaining)) }

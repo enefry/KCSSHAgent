@@ -13,10 +13,12 @@ public struct OpenSSHCertificateWriter: Sendable {
     /// Generates an OpenSSH data payload identifying the certificate.
     /// - Returns: OpenSSH data payload identifying the certificate.
     public func data(publicKey: OpenSSHCertificate.PublicKey) -> Data {
-        // https://datatracker.ietf.org/doc/html/rfc5656#section-3.1
-        publicKey.keyType.lengthAndData +
-        publicKey.curveName.lengthAndData +
-        publicKey.data.lengthAndData
+        let type = publicKey.keyType.lengthAndData
+        switch publicKey.keyType {
+        case "ssh-ed25519": return type + publicKey.data.lengthAndData
+        case "ssh-rsa": return type + publicKey.data // e and n are already encoded as SSH mpints.
+        default: return type + publicKey.curveName.lengthAndData + publicKey.data.lengthAndData
+        }
     }
 
     /// Generates an OpenSSH SHA256 fingerprint string.

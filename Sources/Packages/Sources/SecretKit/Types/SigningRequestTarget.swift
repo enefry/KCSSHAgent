@@ -5,7 +5,7 @@ import AppKit
 public enum SigningRequestTarget: Sendable, Hashable {
 
     public enum Limitation: String, Codable, Sendable {
-        case unbound, forwarded, invalidBinding, certificate, mismatchedKey, boundFileSignature
+        case unbound, forwarded, invalidBinding, unsupportedHostKey, certificate, mismatchedKey, boundFileSignature
     }
 
     case connection(ConnectionPayload)

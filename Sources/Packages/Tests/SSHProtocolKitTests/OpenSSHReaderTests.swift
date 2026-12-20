@@ -1,8 +1,32 @@
 import Foundation
 import Testing
-import SSHProtocolKit
+@testable import SSHProtocolKit
 
 @Suite struct OpenSSHReaderTests {
+
+    @Test func rsaPublicKeyEncoding() throws {
+        let e = Data([1, 0, 1])
+        let n = Data([0]) + Data(repeating: 255, count: 128)
+        func read(_ exponent: Data, _ modulus: Data) throws {
+            let reader = OpenSSHReader(data: exponent.lengthAndData + modulus.lengthAndData)
+            _ = try reader.rsaComponents()
+        }
+        try read(e, n)
+        for invalid in [Data(), Data([0]), Data([1]), Data([2]), Data([0, 3]), Data([129])] {
+            #expect(throws: OpenSSHReaderError.self) { try read(invalid, n) }
+        }
+        for invalid in [Data(n.dropFirst()), Data([0]) + n, Data(n.dropLast()),
+                        Data([0]) + Data(repeating: 255, count: 2049)] {
+            #expect(throws: OpenSSHReaderError.self) { try read(e, invalid) }
+        }
+    }
+
+    @Test(arguments: [0, 31, 33])
+    func malformedEd25519CertificateKey(length: Int) {
+        let type = "ssh-ed25519-cert-v01@openssh.com"
+        let blob = type.lengthAndData + Data().lengthAndData + Data(repeating: 1, count: length).lengthAndData
+        #expect(SSHAgentInputParser().certificatePublicKeyBlob(from: blob) == nil)
+    }
 
     @Test func signatureRequest() throws {
         let reader = OpenSSHReader(data: Constants.signatureRequest)

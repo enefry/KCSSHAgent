@@ -17,6 +17,56 @@ import SettingsKit
         return try #require(h.approvals.panels.first)
     }
 
+    @Test(arguments: [true, false])
+    func editReplansWaitingBatchInPlace(direct: Bool) async throws {
+        let h = try interactive()
+        let gate = Gate()
+        defer { gate.finish(); h.approvals.rejectAll() }
+        h.managementAuthentication = { _ in true }
+        h.matchedMode = { direct ? .direct : .simple }
+        h.challenge = { _, _, _ in await gate.wait() }
+        let target = request()
+        let received = ContinuousClock.now - .seconds(30)
+        let first = Task { try await deliver(h, target, received: received) }
+        _ = try await panel(h)
+        let sibling = Task { try await deliver(h, request(), received: received) }
+        let old = try await panel(h, count: 2)
+        let later = Task { try await deliver(h, request("later"), received: received) }
+        try await wait { h.approvals.panels.count == 2 }
+        let key = try #require(PolicyRequest(target).key)
+        try await h.editRule(.init(application: app, scope: .key(key, .login), decision: .fiveMinutes),
+                             in: h.catalog, remove: false)
+        let fresh = try #require(h.approvals.panels.first)
+        try #require(fresh.request.id == target.id && fresh.count == 2 && fresh.id != old.id)
+        #expect(fresh.deadline == old.deadline && fresh.minutes == 5)
+        #expect(fresh.mode == (direct ? .direct : .simple))
+        #expect(!h.approvals.approve(old, minutes: 0, remember: nil, edited: false))
+        if !direct { try #require(h.approvals.approve(fresh, minutes: 5, remember: nil, edited: false)) }
+        try await wait { gate.continuation != nil }
+        gate.finish()
+        try await first.value
+        try await sibling.value
+        #expect(h.uses == 2 && h.confirmations == 1)
+        h.approvals.rejectAll()
+        await #expect(throws: CancellationError.self) { try await later.value }
+    }
+
+    @Test func policyEditCancelsStartedAuthentication() async throws {
+        let h = try interactive()
+        let gate = Gate()
+        defer { gate.finish(); h.approvals.rejectAll() }
+        h.managementAuthentication = { _ in true }
+        h.challenge = { _, _, _ in await gate.wait() }
+        let first = Task { try await deliver(h, request()) }
+        let old = try await panel(h)
+        try #require(h.approvals.approve(old, minutes: 5, remember: nil, edited: true))
+        try await wait { gate.continuation != nil }
+        try await h.editRule(timed, in: h.catalog, remove: false)
+        gate.finish()
+        await #expect(throws: CancellationError.self) { try await first.value }
+        #expect(h.uses == 0 && h.grants.isEmpty && h.approvals.panels.isEmpty)
+    }
+
     @Test func firstApprovalPreferenceOnlyChangesAfterSuccessfulDelivery() async throws {
         let h = try interactive()
         var preference = 37
@@ -163,6 +213,27 @@ import SettingsKit
         #expect(h.approvals.approve(next, minutes: 0, remember: nil, edited: false))
         try await late.value
         #expect(h.confirmations == 2 && h.uses == 3 && h.grants.isEmpty)
+    }
+
+    @Test func denyWhileRestrictedPromptIsWaiting() async throws {
+        let h = try interactive()
+        defer { h.approvals.rejectAll() }
+        h.managementAuthentication = { _ in true }
+        let source = request()
+        let caller = Task {
+            try await deliver(h, .init(secret: source.secret, provenance: source.provenance, target: nil))
+        }
+        let shown = try await panel(h)
+        try #require(shown.mode == .restricted)
+        try await h.editRule(.init(application: app, scope: .all(.login), decision: .deny),
+                             in: h.catalog, remove: false)
+        try #require(h.approvals.panels.isEmpty)
+        do {
+            try await caller.value
+            Issue.record("Expected a policy denial")
+        } catch PolicyFailure.denied {}
+        #expect(h.activity.first?.result == String(localized: .activityDenied))
+        #expect(h.confirmations == 0 && h.uses == 0)
     }
 
     @Test func restrictedRequestsCannotShareOrPersist() async throws {
@@ -528,6 +599,40 @@ extension ApprovalQueueTests {
         for task in [first, second] {
             await #expect(throws: CancellationError.self) { try await task.value }
         }
+    }
+
+    @Test(arguments: [true, false])
+    func expiredRecoveryKeepsPriorityOverDirectFollower(timerFires: Bool) async throws {
+        let clock = ClockFixture()
+        let h = try interactive(.init(rules: [timed]), clock: clock)
+        try await deliver(h, request())
+        let expiry = try #require(h.activeGrants.first?.expiry)
+        h.pause(.screen)
+        h.resume(.screen)
+        let gate = Gate()
+        defer { gate.finish(); h.approvals.rejectAll() }
+        h.challenge = { [weak h] _, _, _ in h?.confirmations == 1 ? await gate.wait() : true }
+        let received = ContinuousClock.now - .seconds(1)
+        let first = Task { try await deliver(h, request(), received: received) }
+        try await wait { gate.continuation != nil }
+        let sibling = Task { try await deliver(h, request(), received: received) }
+        let old = try await panel(h, count: 2)
+        let follower = Task { try await deliver(h, request("other")) }
+        try await wait { h.approvals.panels.count == 2 }
+        h.matchedMode = { .simple }
+        clock.instant = expiry
+        if timerFires { h.expire() }
+        gate.finish()
+        try await wait { h.approvals.panels.first?.mode == .simple }
+        let current = try #require(h.approvals.panels.first)
+        #expect(current.deadline == old.deadline && current.id != old.id)
+        try #require(current.count == 2 && h.approvals.panels.count == 2 && h.confirmations == 1)
+        try #require(h.approvals.approve(current, minutes: 1, remember: nil, edited: true))
+        try await first.value
+        try await sibling.value
+        try await follower.value
+        #expect(h.uses == 3 && h.confirmations == 3)
+        #expect(h.grants[AuthorizationScope(request())]?.expiry == expiry + .seconds(60))
     }
 
     @Test func reauthenticationOnExpiryUsesModeWithoutRestartingRequestDeadline() async throws {
