@@ -5,11 +5,14 @@ import SecretKit
 struct SigningRequestTracer {
     typealias Process = SigningRequestProvenance.Process
 
-    func provenance(from handle: FileHandle) -> SigningRequestProvenance {
+    // V1 sessions must continue to reproduce their original chain for socket
+    // revalidation. The application policy can request the full host ancestry.
+    func provenance(from handle: FileHandle, includeHost: Bool = false) -> SigningRequestProvenance {
         let token = handle.peerToken
         let first = process(handle.pidOfConnectedProcess, token: token, peer: true)
         var result = SigningRequestProvenance(root: first)
-        while result.origin.appName == nil, let parent = result.origin.parentPID, parent > 1,
+        while result.origin.appName == nil || (includeHost && result.origin.isNestedApplication),
+              let parent = result.origin.parentPID, parent > 1,
               result.chain.count < 24, !result.chain.contains(where: { $0.pid == parent }) {
             let next = process(parent, token: nil, peer: false)
             guard let start = next.startTime, let child = result.origin.startTime, start <= child else { break }

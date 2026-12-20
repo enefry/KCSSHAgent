@@ -11,6 +11,9 @@ extension SecureEnclave {
     /// An implementation of Store backed by the Secure Enclave using CryptoKit API.
     @Observable public final class Store: SecretStoreModifiable {
 
+        @MainActor public var onUnavailable: (([Secret]) -> Void)?
+        @MainActor private var unconfirmed: [Secret] = []
+        @MainActor public var onRemoved: (([Secret]) -> Void)?
         @MainActor public var secrets: [Secret] = []
         public var isAvailable: Bool {
             CryptoKit.SecureEnclave.isAvailable
@@ -83,7 +86,17 @@ extension SecureEnclave {
         @MainActor public func reloadSecrets() {
             let before = secrets
             secrets.removeAll()
-            loadSecrets()
+            let complete = loadSecrets()
+            let missing = (before + unconfirmed).filter { old in
+                !secrets.contains { $0.id == old.id && $0.publicKey == old.publicKey }
+            }
+            // An incomplete Keychain read invalidates access, but does not prove
+            // deletion. Retain membership until a complete scan confirms removal.
+            unconfirmed = complete ? [] : missing
+            if !missing.isEmpty {
+                if complete { onRemoved?(missing) }
+                else { onUnavailable?(missing) }
+            }
             if secrets != before {
                 NotificationCenter.default.post(name: .secretStoreReloaded, object: self)
                 DistributedNotificationCenter.default().postNotificationName(.secretStoreUpdated, object: Constants.notificationToken, deliverImmediately: true)
@@ -208,13 +221,13 @@ extension SecureEnclave {
 extension SecureEnclave.Store {
 
     /// Loads all secrets from the store.
-    @MainActor private func loadSecrets() {
+    @discardableResult @MainActor private func loadSecrets() -> Bool {
         guard let typed = try? PasswordItemReader.rows(matching: [
             kSecClass: Constants.keyClass,
             kSecAttrService: Constants.keyTag,
             kSecUseDataProtectionKeychain: true,
             kSecAttrSynchronizable: false
-        ]) else { return }
+        ]) else { return false }
         let wrapped: [SecureEnclave.Secret] = typed.compactMap {
             do {
                 let name = $0[kSecAttrLabel] as? String ?? String(localized: .unnamedSecret)
@@ -249,6 +262,7 @@ extension SecureEnclave.Store {
             }
         }
         secrets.append(contentsOf: wrapped)
+        return typed.count == wrapped.count
     }
 
     /// Saves a public key.

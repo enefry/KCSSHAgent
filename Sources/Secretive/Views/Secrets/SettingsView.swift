@@ -49,20 +49,13 @@ struct SettingsView: View {
                 }
                 Text(.settingsNoticeHelp)
                     .font(.callout).foregroundStyle(.secondary)
-                Toggle(isOn: $settingsStore.multipleRequestScreenEnabled) {
-                    Text(.settingsMultipleAuthenticationEnabledLabel)
+                Picker(.approvalMode, selection: $settingsStore.matchedApprovalMode) {
+                    Text(.approvalDirect).tag(MatchedApprovalMode.direct)
+                    Text(.approvalSimple).tag(MatchedApprovalMode.simple)
+                    Text(.approvalFull).tag(MatchedApprovalMode.full)
                 }
-                Group {
-                    Toggle(isOn: $settingsStore.showDockItemWithPendingRequestsScreen) {
-                        Text(.settingsMultipleAuthenticationShowsDockIconLabel)
-                    }
-                    Stepper(.settingsMultipleAuthenticationThresholdLabel, value: .init(get: {
-                        Double(settingsStore.multipleRequestScreenCountThreshold)
-                    }, set: { newValue in
-                        settingsStore.multipleRequestScreenCountThreshold = Int(newValue)
-                    }), in: 2...100, format: .number)
-                }
-                .disabled(!settingsStore.multipleRequestScreenEnabled)
+                Text(.approvalModeHelp).font(.callout).foregroundStyle(.secondary)
+                Toggle(.approvalDock, isOn: $settingsStore.showDockItemWithPendingRequestsScreen)
             }
             AgentStatusView(runtime: runtime)
         }

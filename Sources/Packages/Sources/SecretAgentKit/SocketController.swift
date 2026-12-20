@@ -76,18 +76,23 @@ enum SocketFailure: Error { case invalid, closed }
     deinit { listener?.cancel() }
 
     @MainActor public final class Session {
-        public let messages: AsyncStream<Data>
+        public struct Frame: Sendable {
+            public let data: Data
+            public let received: ContinuousClock.Instant
+        }
+        public let frames: AsyncStream<Frame>
+        public var messages: AsyncMapSequence<AsyncStream<Frame>, Data> { frames.map { $0.data } }
         public let provenance: SigningRequestProvenance
         public var onClose: (() -> Void)?
         private let fileHandle: FileHandle
-        private let continuation: AsyncStream<Data>.Continuation
+        private let continuation: AsyncStream<Frame>.Continuation
         private var reader: Task<Void, Never>?
         private var closed = false
 
         init(fileHandle: FileHandle) {
             self.fileHandle = fileHandle
-            provenance = SigningRequestTracer().provenance(from: fileHandle)
-            (messages, continuation) = AsyncStream.makeStream(bufferingPolicy: .bufferingOldest(32))
+            provenance = SigningRequestTracer().provenance(from: fileHandle, includeHost: true)
+            (frames, continuation) = AsyncStream.makeStream(bufferingPolicy: .bufferingOldest(32))
             reader = Task { [weak self] in
                 let events = NotificationCenter.default.notifications(named: .NSFileHandleDataAvailable, object: fileHandle)
                 fileHandle.waitForDataInBackgroundAndNotify()
@@ -97,8 +102,9 @@ enum SocketFailure: Error { case invalid, closed }
                     guard let self, !self.closed else { return }
                     let data = fileHandle.availableData
                     guard !data.isEmpty, let frames = try? buffer.append(data) else { return }
+                    let received = ContinuousClock.now
                     for frame in frames {
-                        guard case .enqueued = self.continuation.yield(frame) else { return }
+                        guard case .enqueued = self.continuation.yield(Frame(data: frame, received: received)) else { return }
                     }
                     fileHandle.waitForDataInBackgroundAndNotify()
                 }
@@ -107,7 +113,7 @@ enum SocketFailure: Error { case invalid, closed }
 
         public func connected() -> Bool {
             guard !closed else { return false }
-            return provenance.chain == SigningRequestTracer().provenance(from: fileHandle).chain
+            return provenance.chain == SigningRequestTracer().provenance(from: fileHandle, includeHost: true).chain
         }
 
         public func write(_ data: Data) throws {

@@ -1,5 +1,6 @@
 import SwiftUI
 import SecretKit
+import SecretAgentKit
 import Common
 import CertificateKit
 
@@ -91,6 +92,13 @@ struct StoreListView: View {
                let secret = store.secrets.first(where: { $0.id == secretID }) {
                 if let editable = store as? AnySecretStoreModifiable {
                     SecretListItemView(store: editable, secret: secret, navigation: navigation)
+                }
+                if let reference = PolicyKey(secret: secret) {
+                    HStack {
+                        HardwareRequirementLabel(secret: secret)
+                        Spacer()
+                        Button(.manageDetail) { navigation.showAuthorizations(reference) }
+                    }.padding(.horizontal, 24)
                 }
                 SecretDetailView(secret: secret, certificates: runtime.certificates.certificates(for: secret)) {
                     navigation.hardwareSelection = .certificate($0.id)

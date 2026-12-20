@@ -35,7 +35,11 @@ import SSHProtocolKit
                 validSignature: true, parentPID: nil, signingIdentity: "team:Test"))
             return trace
         }
-        var rule = AuthorizationRule(.init(secret: AnySecret(key), provenance: source(43), target: target))
+        let request = SignatureRequest(secret: AnySecret(key), provenance: source(43), target: target)
+        let reference = try #require(PolicyRequest(request).key)
+        #expect(reference.id.storageKey == "vault:" + key.id)
+        #expect(reference.fingerprint == key.fingerprint)
+        var rule = AuthorizationRule(request)
         rule.minutes = 15
         let handler = AuthenticationHandler(settingsStore: .init(), testing: [rule])
         var prompts = 0
@@ -379,5 +383,91 @@ extension VaultSigningTests {
             let signed = try await client.run("git", ["cat-file", "commit", commit])
             #expect(signed.contains("gpgsig -----BEGIN SSH SIGNATURE-----"))
         }
+    }
+}
+
+extension VaultSigningTests {
+    /// Real Git and ssh-keygen clients, with a fixed test origin because an
+    /// XCTest runner need not have a verifiable enclosing application.
+    @Test func gitApprovalCollectionWindows() async throws {
+        let directory = try makeDirectory("git-queue")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let client = Client(directory: directory, socket: directory.appending(path: "test.sock").path)
+        let vault = VaultStore(storage: EphemeralStorage())
+        let password = "isolated queue benchmark"
+        try await vault.perform(.initialize(password))
+        try await vault.perform(.create("fixture", "", "", .ed25519), password: password)
+        let key = try #require(vault.secrets.first)
+        let stores = SecretStoreList()
+        stores.add(store: vault)
+        let app = try #require(SigningIdentity("TEAM:fixture"))
+        let memory = PolicyMemory()
+        _ = try AuthorizationStore(storage: memory).save(.init(rules: [
+            .init(application: app, scope: .all(.signature), decision: .ask)
+        ]), replacing: nil)
+        let handler = AuthenticationHandler(settingsStore: .init(), policyStorage: memory)
+        handler.interactive = true
+        var received: ContinuousClock.Instant?
+        var intervals = [Duration]()
+        vault.requestPassword = { _ in password }
+        handler.challenge = { _, context, reason in
+            if let received { intervals.append(received.duration(to: .now)) }
+            return try await vault.preparePassword(for: key, context: context, reason: reason)
+        }
+        handler.onInvalidate = { vault.invalidate($0) }
+        var origin = SigningRequestProvenance(root: .init(pid: 3, processName: "ssh-keygen", appName: nil,
+            iconURL: nil, path: "/usr/bin/ssh-keygen", validSignature: true, parentPID: 2,
+            signingIdentity: "apple:ssh-keygen", startTime: 3))
+        origin.chain.append(.init(pid: 2, processName: "git", appName: nil, iconURL: nil, path: "/usr/bin/git",
+                                  validSignature: true, parentPID: 1, signingIdentity: "apple:git", startTime: 2))
+        origin.chain.append(.init(pid: 1, processName: "Fixture", appName: "Fixture", iconURL: nil, path: "/Fixture.app",
+                                  validSignature: true, parentPID: nil, signingIdentity: "TEAM:fixture", startTime: 1))
+        let controller = try SocketController(path: client.socket)
+        let service = Task {
+            for await session in controller.sessions {
+                let job = Task {
+                    defer { session.close() }
+                    let agent = Agent(storeList: stores, certificateStore: CertificateStore(), authenticationHandler: handler)
+                    for await frame in session.frames {
+                        guard session.provenance.chain.first?.path == "/usr/bin/ssh-keygen",
+                              let request = try? SSHAgentInputParser().parse(data: frame.data) else { return }
+                        if case .signRequest = request, received == nil { received = frame.received }
+                        await agent.handle(request: request, provenance: origin, hosts: nil, received: frame.received,
+                                           connected: session.connected, deliver: session.write)
+                    }
+                }
+                session.onClose = { job.cancel() }
+            }
+        }
+        defer { service.cancel(); handler.lock() }
+        try Data((key.openSSH + "\n").utf8).write(to: URL(filePath: client.publicKey))
+        let allowed = directory.appending(path: "allowed")
+        try Data(("test@example.invalid " + key.openSSH + "\n").utf8).write(to: allowed)
+        _ = try await client.run("git", ["init", "--bare", "--quiet", "--template=", "."])
+        let tree = try await client.run("git", ["hash-object", "-w", "-t", "tree", "--stdin"])
+        let args = ["-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                    "-c", "gpg.format=ssh", "-c", "user.signingkey=" + client.publicKey,
+                    "-c", "gpg.ssh.allowedSignersFile=" + allowed.path, "-c", "core.hooksPath=/dev/null"]
+        for milliseconds in [40, 50, 60] {
+            handler.approvals.collection = .milliseconds(milliseconds)
+            for size in [1, 3] {
+                received = nil
+                intervals.removeAll()
+                let before = handler.confirmations
+                let tasks = (0..<size).map { index in Task {
+                    try await client.run("git", args + ["commit-tree", "-S", tree, "-m", "test \(milliseconds) \(size) \(index)"])
+                } }
+                for job in tasks {
+                    let commit = try await job.value
+                    _ = try await client.run("git", args + ["verify-commit", commit])
+                }
+                let delay = try #require(intervals.first)
+                let prompts = handler.confirmations - before
+                #expect((1...size).contains(prompts) && delay >= .milliseconds(milliseconds))
+                #expect(handler.grants.isEmpty)
+                print("Git approval collection=\(milliseconds)ms requests=\(size) prompts=\(prompts) firstChallenge=\(delay)")
+            }
+        }
+        #expect(handler.uses == 12 && handler.reuses == 0)
     }
 }

@@ -25,7 +25,8 @@ import SSHProtocolKit
     /// Final validation and delivery share the same actor turn as revocation.
     @discardableResult
     public func handle(request: SSHAgent.Request, provenance: SigningRequestProvenance,
-                       hosts: [Data: String]?, connected: () -> Bool = { true },
+                       hosts: [Data: String]?, received: ContinuousClock.Instant = .now,
+                       connected: () -> Bool = { true },
                        deliver: (Data) throws -> Void = { _ in }) async -> Data {
         let response: Data
         do {
@@ -34,11 +35,12 @@ import SSHProtocolKit
                 await reloadEmptyStores()
                 response = (SSHAgent.Response.agentIdentitiesAnswer.data + identities()).lengthAndData
             case .signRequest(let context):
+                let generation = authenticationHandler.generation
                 await reloadEmptyStores()
-                guard connected() else { throw CancellationError() }
+                guard generation == authenticationHandler.generation, connected() else { throw CancellationError() }
                 let target = try resolve(context, hosts: hosts)
                 return try await sign(context, provenance: provenance, target: target,
-                                      connected: connected, deliver: deliver)
+                                      received: received, connected: connected, deliver: deliver)
             case .protocolExtension(.openSSH(.sessionBind(let bind))):
                 // XPC parser emits .empty when signature verification fails.
                 guard binding == nil, bindingIssue == nil, !bind.forwarding, !bind.sessionID.isEmpty,
@@ -118,12 +120,15 @@ import SSHProtocolKit
     }
 
     private func sign(_ input: SSHAgent.Request.SignatureRequestContext, provenance: SigningRequestProvenance,
-                      target: SigningRequestTarget?, connected: () -> Bool, deliver: (Data) throws -> Void) async throws -> Data {
+                      target: SigningRequestTarget?, received: ContinuousClock.Instant, connected: () -> Bool, deliver: (Data) throws -> Void) async throws -> Data {
         guard let (secret, store) = identity(for: input.keyBlob) else { throw NoMatchingKeyError() }
+        let generation = authenticationHandler.generation
         try await witness?.speakNowOrForeverHoldYourPeace(forAccessTo: secret, from: store, by: provenance, target: target)
         let request = SignatureRequest(secret: secret, provenance: provenance, target: target)
-        let generation = authenticationHandler.generation
-        // A card may disappear, change, or introduce a duplicate while approval or
+        guard generation == authenticationHandler.generation else { throw CancellationError() }
+        authenticationHandler.begin(request, received: received)
+        defer { authenticationHandler.end(request) }
+        // A key may disappear, change, or introduce a duplicate while approval or
         // the signing operation is suspended. A matching public key alone is not enough.
         func requireSameIdentity() throws {
             guard let (current, owner) = identity(for: input.keyBlob), owner === store, current == secret else {
@@ -131,7 +136,7 @@ import SSHProtocolKit
                 throw NoMatchingKeyError()
             }
         }
-        let context = try await authenticationHandler.authenticatedContext(for: request,
+        var context = try await authenticationHandler.authenticatedContext(for: request,
             context: authenticationHandler.context(for: request))
         defer { authenticationHandler.release(context, for: request) }
         guard connected() else { throw CancellationError() }
@@ -141,6 +146,23 @@ import SSHProtocolKit
         do {
             result = try await store.sign(data: input.dataToSign.raw, with: secret, for: provenance,
                                           target: target, context: context?.laContext)
+        } catch is SigningAccessExpired {
+            // The provider explicitly guarantees that signing has not started.
+            // A socket write, hardware signing failure or unknown error never retries.
+            guard connected() else { throw CancellationError() }
+            try requireSameIdentity()
+            try authenticationHandler.validate(request, context: context, generation: generation)
+            context = try await authenticationHandler.recoverAccess(for: request, old: context)
+            guard connected() else { throw CancellationError() }
+            try requireSameIdentity()
+            try authenticationHandler.validate(request, context: context, generation: generation)
+            do {
+                result = try await store.sign(data: input.dataToSign.raw, with: secret, for: provenance,
+                                              target: target, context: context?.laContext)
+            } catch {
+                if !(error is CancellationError) { authenticationHandler.signingFailed(request, context: context) }
+                throw error
+            }
         } catch {
             // A failed signer may no longer accept this context. A disconnected
             // socket or an unsuccessful write only abandons this delivery.
@@ -154,7 +176,10 @@ import SSHProtocolKit
         guard connected() else { throw CancellationError() }
         try requireSameIdentity()
         try authenticationHandler.validate(request, context: context, generation: generation)
-        try deliver(response)
+        try authenticationHandler.prepareDelivery(request)
+        // A write may have sent a partial frame. Don't append a second one.
+        do { try deliver(response) }
+        catch { return SSHAgent.Response.agentFailure.data.lengthAndData }
         authenticationHandler.signed(request)
         return response
     }

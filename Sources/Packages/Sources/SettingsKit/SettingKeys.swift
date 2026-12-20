@@ -52,3 +52,26 @@ extension SettingsStore {
 
 }
 
+public enum MatchedApprovalMode: String, Codable, Sendable, CaseIterable {
+    case direct, simple, full
+}
+
+private struct MatchedApprovalKey: SettingsStore.SettingsKey {
+    static let defaultValue = MatchedApprovalMode.direct
+}
+
+private struct LastApprovalDurationKey: SettingsStore.SettingsKey {
+    static let defaultValue = 0
+}
+
+extension SettingsStore {
+    public var matchedApprovalMode: MatchedApprovalMode {
+        get { self[MatchedApprovalKey.self] }
+        set { self[MatchedApprovalKey.self] = newValue }
+    }
+
+    public var lastApprovalMinutes: Int {
+        get { self[LastApprovalDurationKey.self] }
+        set { self[LastApprovalDurationKey.self] = newValue }
+    }
+}

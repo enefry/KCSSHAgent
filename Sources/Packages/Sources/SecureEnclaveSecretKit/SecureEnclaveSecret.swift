@@ -4,7 +4,9 @@ import SecretKit
 extension SecureEnclave {
 
     /// An implementation of Secret backed by the Secure Enclave.
-    public struct Secret: SecretKit.Secret {
+    public struct Secret: SecretKit.Secret, AuthorizationKeyProviding {
+
+        package var authorizationKeyID: AuthorizationKeyID { .secureEnclave(id) }
 
         public let id: String
         public let name: String

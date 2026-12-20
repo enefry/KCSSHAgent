@@ -118,12 +118,14 @@ import CertificateKit
         let handler = AuthenticationHandler(settingsStore: .init(), testing: [])
         let agent = Agent(storeList: list, certificateStore: CertificateStore(), authenticationHandler: handler)
         let request = try SSHAgentInputParser().parse(data: Constants.Requests.requestSignature)
+        var writes = 0
         var sentSignature = false
         let response = await agent.handle(request: request, provenance: .test, hosts: nil, deliver: { data in
+            writes += 1
             if data != Constants.Responses.requestFailure { sentSignature = true }
             throw CancellationError()
         })
-        #expect(sentSignature)
+        #expect(sentSignature && writes == 1)
         #expect(response == Constants.Responses.requestFailure)
         #expect(handler.uses == 0)
         #expect(handler.activity.isEmpty)
@@ -275,4 +277,40 @@ import CertificateKit
         #expect(response == Constants.Responses.requestFailure)
     }
 
+}
+
+extension AgentTests {
+    @Test func retryOnlyWhenProviderConfirmsSigningNeverStarted() async throws {
+        let key = Constants.Secrets.ecdsa256Secret
+        let list = await storeList(with: [key])
+        let store = try #require(list.stores.first?.base as? Stub.Store)
+        var peer = SigningRequestProvenance(root: .init(pid: 43, processName: "ssh-keygen", appName: nil,
+            iconURL: nil, path: "/usr/bin/ssh-keygen", validSignature: true, parentPID: 42, signingIdentity: "apple:ssh-keygen"))
+        peer.chain.append(.init(pid: 42, processName: "Test", appName: "Test", iconURL: nil, path: "/Test.app",
+                                validSignature: true, parentPID: nil, signingIdentity: "team:Test"))
+        let target = SigningRequestTarget.signature(.init(namespace: "git", hashAlgorithm: "sha512", hash: Data()))
+        var rule = AuthorizationRule(.init(secret: AnySecret(key), provenance: peer, target: target))
+        rule.minutes = 15
+        let handler = AuthenticationHandler(settingsStore: .init(), testing: [rule])
+        handler.challenge = { _, _, _ in true }
+        let request = SSHAgent.Request.signRequest(.init(keyBlob: OpenSSHPublicKeyWriter().data(secret: key),
+            dataToSign: .init(raw: Data([1]), decoded: .sshSig(.init(namespace: "git", hashAlgorithm: "sha512", hash: Data())))))
+        let agent = Agent(storeList: list, certificateStore: .init(), authenticationHandler: handler)
+        func sign() async -> Bool {
+            await agent.handle(request: request, provenance: peer, hosts: nil) != Constants.Responses.requestFailure
+        }
+        #expect(await sign())
+        let end = try #require(handler.grants[rule.scope]?.expiry)
+        store.expiredBeforeSign = 1
+        #expect(await sign())
+        #expect(store.attempts == 3 && handler.confirmations == 2)
+        #expect(handler.grants[rule.scope]?.expiry == end)
+        store.expiredBeforeSign = 2
+        #expect(await !sign())
+        #expect(store.attempts == 5 && handler.grants.isEmpty)
+        #expect(await sign())
+        store.shouldThrow = true
+        #expect(await !sign())
+        #expect(store.attempts == 7 && handler.grants.isEmpty)
+    }
 }

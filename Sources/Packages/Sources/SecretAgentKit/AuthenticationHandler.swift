@@ -81,7 +81,10 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
         var pending: Set<UUID> = []
         public var lastUse: Date?
         var expiry: ContinuousClock.Instant
-        let context: any AuthenticationContextProtocol
+        let baseline: ResolvedPolicy
+        let approvedMinutes: Int
+        var context: (any AuthenticationContextProtocol)?
+        public var needsUnlock: Bool { context == nil }
         public var remaining: Int { max(0, Int(ContinuousClock.now.duration(to: expiry).components.seconds)) }
     }
 
@@ -95,6 +98,9 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
     public private(set) var rules: [AuthorizationRule] = []
     public private(set) var activity: [Event] = []
     public private(set) var grants: [AuthorizationScope: Grant] = [:]
+    public var activeGrants: [Grant] {
+        grants.values.filter { $0.uses > 0 }
+    }
     public private(set) var policyError: String?
     public var policyUnavailable: Bool { policyError != nil }
 
@@ -110,8 +116,105 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
     public private(set) var confirmations = 0
     public private(set) var uses = 0
     public private(set) var reuses = 0
+    public let approvals = ApprovalQueue()
+    var interactive = false
+    var matchedMode: () -> MatchedApprovalMode = { .direct }
+    var preferredMinutes: () -> Int = { 0 }
+    var rememberMinutes: (Int) -> Void = { _ in }
+    private var preferences = [UUID: Int]()
+    private var deadlines = [UUID: ContinuousClock.Instant]()
+    var approvalChoice: (@MainActor (PolicyRequest, ResolvedPolicy) throws -> ApprovalChoice?)?
+    public var requiresSaveAuthentication: @MainActor (AnySecret) -> Bool = { _ in true }
+    var saveAuthentication: (@MainActor (LAContext, String) async throws -> Bool)?
+    var saveTimeout = Duration.seconds(20)
+    public private(set) var ruleSaveFailed = false
+    private var choices = [UUID: ApprovalChoice]()
+    private var proposals = [UUID: PendingSave]()
+    private(set) var saveWaiters = [UUID: AsyncStream<Void>.Continuation]()
+    private(set) var pendingSaves = [UUID: PendingSave]()
     private var policy: AuthorizationStore?
     private var policyData: Data?
+    private(set) var snapshot = PolicySnapshot()
+    private var deferredGroups: [GroupSync] = []
+    public var pendingGroupReviews: Int { snapshot.pending.count }
+
+    private func adopt(_ next: PolicySnapshot) {
+        for proposal in proposals.values where !proposal.valid(in: next) { proposal.failed = true }
+        let old = snapshot.resolver
+        let updated = next.resolver
+        for save in pendingSaves.values where !save.failed && !save.valid(in: next) {
+            if updated.resolve(save.origin).policy != save.original {
+                cancelSave(save.id)
+            } else {
+                // A wider edit has gone stale. The frozen signatures still
+                // have their own unchanged approval and delivery checks.
+                failPersistence(save)
+            }
+        }
+        for scope in Set(grants.keys).union(flights.keys) {
+            guard let rule = (grants[scope]?.rule ?? flights[scope]?.rule)?.applicationRule,
+                  case .exact(let key, let target) = rule.scope else { continue }
+            let baseline = grants[scope]?.baseline ?? flights[scope]?.baseline
+                ?? old.preview(application: rule.application, key: key, target: target).policy
+            if baseline !=
+                updated.preview(application: rule.application, key: key, target: target).policy {
+                invalidateApproval(scope)
+            }
+        }
+        // Save waiters have no approval yet. They must resolve the new policy
+        // themselves, including a newly committed grant or an immediate denial.
+        for (id, item) in activeRequests where saveWaiters[id] == nil && old.resolve(item).policy != updated.resolve(item).policy {
+            reject(id)
+        }
+        snapshot = next
+        if interactive {
+            approvals.reassess { request in
+                guard let item = activeRequests[request.id], let key = item.key else { return false }
+                let oldGroups = old.groups.filter { $0.value.contains(key) }
+                let newGroups = updated.groups.filter { $0.value.contains(key) }
+                return oldGroups != newGroups || old.resolve(item).sources != updated.resolve(item).sources
+            }
+        }
+        wakeSaveWaiters()
+        rules = next.rules.compactMap(AuthorizationRule.init(displaying:))
+    }
+
+    private func reload(_ store: AuthorizationStore) throws {
+        let (anchor, state) = try store.load()
+        policyData = anchor
+        adopt(state)
+        policyError = nil
+        if !deferredGroups.isEmpty { _ = commitGroups() }
+    }
+
+    @discardableResult public func receiveGroups(_ batch: GroupSync) -> Bool {
+        guard policy != nil, sessionActive() else { return false }
+        // A newer snapshot must not erase an observed tightening while a previous
+        // commit is blocked. Replay distinct batches in order under one anchor.
+        if deferredGroups.last != batch { deferredGroups.append(batch) }
+        return commitGroups()
+    }
+
+    private func commitGroups() -> Bool {
+        guard let policy, !policyUnavailable, sessionActive() else { return false }
+        do {
+            // Resume refreshes group state while signing is still suspended.
+            try verifyAnchor()
+            var next = snapshot
+            for batch in deferredGroups { try next.receive(batch) }
+            if next != snapshot {
+                policyData = try policy.save(next, replacing: policyData)
+                adopt(next)
+            }
+            deferredGroups.removeAll()
+            return true
+        } catch {
+            failPolicy(error)
+            lock()
+            return false
+        }
+    }
+
     private let batchThreshold: @MainActor () -> Int?
     private var presentPendingAuth: (() async throws -> Void)?
     private var activeContext: (any AuthenticationContextProtocol)?
@@ -123,28 +226,51 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
     private var changing: LAContext?
     private var waitingRequests: Set<SignatureRequest> = []
     private var approved: [UUID: AuthenticationContext] = [:]
+    public enum Suspension: Hashable, Sendable { case screen, sleep }
+    public private(set) var suspensions: Set<Suspension> = []
+    public var isPaused: Bool { !suspensions.isEmpty }
+    private enum Recovery: Error { case expired }
     private struct Flight {
         let id: UUID
+        let rule: AuthorizationRule
         let context: any AuthenticationContextProtocol
         let task: Task<Bool, any Error>
+        let choice: ApprovalChoice?
+        let restoring: UUID?
+        let baseline: ResolvedPolicy
+        let generation: UUID
         var waiters: [UUID: CheckedContinuation<Void, any Error>] = [:]
     }
     private var flights: [AuthorizationScope: Flight] = [:]
 
+    private var executing = [UUID: SignatureRequest]()
+    private var rejected = Set<UUID>()
+    private var evaluating: UUID?
+    private var reviewingIDs = Set<UUID>()
     private var approvalTimeout = Duration.seconds(120)
     private var now: @MainActor () -> ContinuousClock.Instant = { .now }
 
     public convenience init(settingsStore: SettingsStore) {
         self.init(settingsStore: settingsStore, policyStorage: PolicyFiles())
+        interactive = true
+        matchedMode = { settingsStore.matchedApprovalMode }
+        preferredMinutes = { settingsStore.lastApprovalMinutes }
+        rememberMinutes = { settingsStore.lastApprovalMinutes = $0 }
     }
 
-    init(settingsStore: SettingsStore, policyStorage: any PolicyStorage) {
+    init(settingsStore: SettingsStore, policyStorage: any PolicyStorage,
+         now: @escaping @MainActor () -> ContinuousClock.Instant = { .now }) {
+        self.now = now
         batchThreshold = {
             settingsStore.multipleRequestScreenEnabled ? max(2, settingsStore.multipleRequestScreenCountThreshold) : nil
         }
         let store = AuthorizationStore(storage: policyStorage)
         policy = store
-        do { (policyData, rules) = try store.load() }
+        approvals.onRejectAll = { [weak self] in
+            guard let self, self.interactive else { return }
+            for id in self.saveWaiters.keys { self.reject(id) }
+        }
+        do { try reload(store) }
         catch { failPolicy(error) }
     }
 
@@ -164,54 +290,63 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
         guard let policy, policyUnavailable, changing == nil else { return }
         lock()
         do {
-            (policyData, rules) = try policy.load()
-            policyError = nil
+            try reload(policy)
         } catch { failPolicy(error) }
     }
 
     public func update(_ rule: AuthorizationRule?, remove: Bool = false) async throws {
-        guard let policy, sessionActive(), changing == nil else { throw PolicyFailure.unavailable }
-        if rule != nil { try checkPolicy() }
-        let oldAnchor = try policy.storage.read()
-        guard rule == nil || oldAnchor == policyData else { throw PolicyFailure.stale }
-        lock()
-        let before = generation
-        var updated = rules
-        let reason: String
         if let rule {
-            guard !policyUnavailable, rule.valid else { throw PolicyFailure.invalid }
-            updated.removeAll { $0.id == rule.id }
-            if !remove { updated.append(rule) }
-            let action: String
-            if remove { action = String(localized: .policyRemove) }
-            else if rule.denied { action = String(localized: .policyDeny) }
-            else if rule.minutes == 0 { action = String(localized: .policyAsk) }
-            else { action = String(localized: .policyAllow(minutes: rule.minutes)) }
-            reason = "\(action) · \(rule.app) · \(rule.key) · \(rule.scope.operationTitle)"
+            guard rule.canSave, let saved = rule.applicationRule else { throw PolicyFailure.invalid }
+            try await editRule(saved, in: catalog, remove: remove)
         } else {
-            guard policyUnavailable else { throw PolicyFailure.invalid }
-            updated = []
-            reason = String(localized: .policyResetReason)
+            try await manage(String(localized: .policyResetReason), reset: true) { $0 = PolicySnapshot() }
         }
+    }
+
+    var managementAuthentication: (@MainActor (String) async throws -> Bool)?
+
+    /// Authentication covers the displayed change only. Reapply the checked
+    /// mutation to the latest state so an unrelated sync cannot be rolled back.
+    func manage(_ reason: String, reset: Bool = false, verify: () async throws -> Void = {},
+                mutate: (inout PolicySnapshot) throws -> Void) async throws {
+        guard let policy, !isPaused, sessionActive(), changing == nil else { throw PolicyFailure.unavailable }
+        if reset {
+            guard policyUnavailable else { throw PolicyFailure.invalid }
+            lock()
+        } else { try checkPolicy() }
+        let oldAnchor = try policy.storage.read()
+        guard reset || oldAnchor == policyData else { throw PolicyFailure.stale }
+        let before = generation
+        var preview = snapshot
+        try mutate(&preview)
+        try preview.validate()
         let context = LAContext()
         changing = context
         defer {
             if changing === context {
                 changing = nil
                 context.invalidate()
+                if !deferredGroups.isEmpty { _ = commitGroups() }
             }
         }
-        guard try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason),
-              generation == before, sessionActive(), !Task.isCancelled else { throw PolicyFailure.stale }
+        try await verify()
+        guard generation == before, changing === context, !isPaused, sessionActive(), !Task.isCancelled
+        else { throw PolicyFailure.stale }
+        let accepted: Bool
+        if let managementAuthentication { accepted = try await managementAuthentication(reason) }
+        else { accepted = try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) }
+        if accepted { try await verify() }
+        guard accepted, generation == before, changing === context, !isPaused, sessionActive(),
+              !Task.isCancelled else { throw PolicyFailure.stale }
+        if !reset { try checkPolicy() }
+        var updated = snapshot
+        try mutate(&updated)
         do {
-            if rule != nil {
-                guard try policy.load().0 == oldAnchor else { throw PolicyFailure.stale }
-            }
-            policyData = try policy.save(updated, replacing: oldAnchor, reset: rule == nil)
-            rules = updated
+            policyData = try policy.save(updated, replacing: reset ? oldAnchor : policyData, reset: reset)
+            adopt(updated)
             policyError = nil
         } catch {
-            failPolicy(error)
+            do { try reload(policy) } catch { failPolicy(error); lock() }
             throw error
         }
     }
@@ -224,7 +359,8 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
 
     func release(_ context: (any AuthenticationContextProtocol)?, for request: SignatureRequest) {
         let scope = AuthorizationScope(request)
-        if let grant = grants[scope], grant.context.laContext === context?.laContext {
+        if pendingSave(for: request)?.approval != nil { return }
+        if let grant = grants[scope], grant.context?.laContext === context?.laContext {
             abandonDelivery(request.id, scope: scope)
             return
         }
@@ -232,27 +368,106 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
         invalidate(context.laContext)
     }
 
-    public func revoke(_ scope: AuthorizationScope) {
-        if let grant = grants.removeValue(forKey: scope) { invalidate(grant.context.laContext) }
-        if let flight = flights.removeValue(forKey: scope) {
-            flight.task.cancel()
-            invalidate(flight.context.laContext)
-            for waiter in flight.waiters.values { waiter.resume(throwing: CancellationError()) }
+    private func reject(_ id: UUID) {
+        if executing[id] != nil { rejected.insert(id) }
+        saveWaiters[id]?.finish()
+        if interactive { approvals.remove(id) }
+        waitingRequests = waitingRequests.filter { $0.id != id }
+        if evaluating == id {
+            activeTask?.cancel()
+            invalidate(activeContext?.laContext)
         }
+        if reviewingIDs.contains(id) {
+            reviewTask?.cancel()
+            invalidate(reviewContext)
+        }
+        if let approval = approved.removeValue(forKey: id) { invalidate(approval.laContext) }
+    }
+
+    private func cancelFlight(_ scope: AuthorizationScope, error: any Error = CancellationError()) {
+        guard let flight = flights.removeValue(forKey: scope) else { return }
+        flight.task.cancel()
+        invalidate(flight.context.laContext)
+        for waiter in flight.waiters.values { waiter.resume(throwing: error) }
+    }
+
+    private func invalidateApproval(_ scope: AuthorizationScope) {
+        if let grant = grants.removeValue(forKey: scope) { invalidate(grant.context?.laContext) }
+        cancelFlight(scope)
+        cancelSaves(for: scope)
+        wakeSaveWaiters()
+    }
+
+    public func revoke(_ scope: AuthorizationScope) {
+        invalidateApproval(scope)
+        for (id, request) in executing where AuthorizationScope(request) == scope { reject(id) }
+        for request in waitingRequests where AuthorizationScope(request) == scope { reject(request.id) }
+    }
+
+    public func revokeKey(_ secret: AnySecret, removedHardware: Bool = false) {
+        guard let provider = secret.base as? any AuthorizationKeyProviding else { return }
+        let id = provider.authorizationKeyID
+        var scopes = Set(grants.keys).union(flights.keys)
+        scopes.formUnion(executing.values.map(AuthorizationScope.init))
+        scopes.formUnion(waitingRequests.map(AuthorizationScope.init))
+        scopes.formUnion(pendingSaves.values.map(\.scope))
+        for scope in scopes where scope.keyID == id.storageKey { revoke(scope) }
+        if removedHardware, case .secureEnclave = id { forgetHardware(id) }
     }
 
     public func expire() {
-        for (scope, grant) in grants where grant.expiry <= now() { revoke(scope) }
+        for (scope, grant) in grants where grant.expiry <= now() {
+            if flights[scope]?.restoring == grant.id {
+                grants.removeValue(forKey: scope)
+                cancelFlight(scope, error: Recovery.expired)
+            } else {
+                grants.removeValue(forKey: scope)
+                invalidate(grant.context?.laContext)
+                if interactive { approvals.reassess(restoring: true) { AuthorizationScope($0) == scope } }
+            }
+        }
     }
 
-    public func lock() {
+    public func pause(_ reason: Suspension) {
+        guard suspensions.insert(reason).inserted, suspensions.count == 1 else { return }
+        interrupt(keepingDeadlines: true)
+    }
+
+    /// The runtime refreshes provider state before releasing the last suspension.
+    public func resume(_ reason: Suspension) {
+        guard suspensions.contains(reason) else { return }
+        if suspensions.count > 1 { suspensions.remove(reason); return }
+        guard sessionActive() else { return }
+        if policyUnavailable { retryPolicy() }
+        suspensions.remove(reason)
+        do { try checkPolicy() } catch { lock(); return }
+        expire()
+    }
+
+    public func lock() { interrupt(keepingDeadlines: false) }
+
+    private func interrupt(keepingDeadlines: Bool) {
         generation = UUID()
+        approvals.rejectAll()
+        approvals.dismissFailure()
+        preferences.removeAll()
         changing?.invalidate()
         changing = nil
         confirmations = 0
         uses = 0
         reuses = 0
-        for scope in Set(grants.keys).union(flights.keys) { revoke(scope) }
+        proposals.removeAll()
+        choices.removeAll()
+        for id in Array(pendingSaves.keys) { cancelSave(id) }
+        for scope in Array(flights.keys) { cancelFlight(scope) }
+        for (scope, var grant) in grants {
+            invalidate(grant.context?.laContext)
+            if keepingDeadlines && grant.uses > 0 && grant.expiry > now() {
+                grant.context = nil
+                grant.pending.removeAll()
+                grants[scope] = grant
+            } else { grants.removeValue(forKey: scope) }
+        }
         cancelPending()
         activity.removeAll()
         onLock?()
@@ -273,11 +488,14 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
     }
 
     private func checkPolicy() throws {
-        guard sessionActive() else {
-            lock()
+        guard !isPaused, sessionActive() else {
+            if !isPaused { lock() }
             throw PolicyFailure.locked
         }
-        guard changing == nil else { throw PolicyFailure.unavailable }
+        try verifyAnchor()
+    }
+
+    private func verifyAnchor() throws {
         guard let policy else { return }
         guard !policyUnavailable else { throw PolicyFailure.unavailable }
         do {
@@ -290,9 +508,40 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
         }
     }
 
+    // The immutable request's bundle verification can be expensive (nested code).
+    // Only reuse it inside this delivery, never across requests. The live socket
+    // still verifies its process chain at every boundary and rules are re-resolved.
+    @ObservationIgnored private var activeRequests = [UUID: PolicyRequest]()
+
+    func begin(_ request: SignatureRequest, received: ContinuousClock.Instant = .now) {
+        deadlines[request.id] = received.advanced(by: approvalTimeout)
+        executing[request.id] = request
+        activeRequests[request.id] = PolicyRequest(request)
+    }
+
+    func end(_ request: SignatureRequest) {
+        deadlines[request.id] = nil
+        preferences[request.id] = nil
+        activeRequests.removeValue(forKey: request.id)
+        executing.removeValue(forKey: request.id)
+        rejected.remove(request.id)
+        endDelivery(request.id)
+    }
+
     private func rule(for request: SignatureRequest) -> AuthorizationRule {
-        var candidate = AuthorizationRule(request)
-        if let saved = rules.first(where: { $0.scope == candidate.scope }) {
+        let item = activeRequests[request.id] ?? PolicyRequest(request)
+        var candidate = AuthorizationRule(request, item: item)
+        if policy != nil {
+            let resolution = snapshot.resolver.resolve(item)
+            candidate.notices = resolution.notices ?? .summary
+            switch resolution.policy {
+            case .matched(let decision):
+                candidate.denied = decision == .deny
+                candidate.minutes = max(0, decision.rawValue)
+            case .unavailable: candidate.denied = true
+            case .singleRequest, .chooseUpTo, .unmatched: break
+            }
+        } else if let saved = rules.first(where: { $0.scope == candidate.scope }) {
             candidate.denied = saved.denied
             candidate.minutes = saved.minutes
             candidate.notices = saved.notices
@@ -329,7 +578,7 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
     }
 
     private func evaluate(_ context: any AuthenticationContextProtocol, request: SignatureRequest,
-                          rule: AuthorizationRule) async throws -> Bool {
+                          rule: AuthorizationRule, count: Int = 1) async throws -> Bool {
         try Task.checkCancellation()
         confirmations += 1
         if let la = context.laContext {
@@ -337,55 +586,119 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
             if rule.minutes == 0 {
                 suffix = String(localized: .policyOnce)
             } else {
-                let expiry = Date.now.addingTimeInterval(Double(rule.minutes * 60)).formatted(date: .omitted, time: .shortened)
-                suffix = String(localized: .policyExpiry(minutes: rule.minutes, time: expiry))
+                let seconds: Int
+                if let grant = grants[rule.scope], grant.needsUnlock {
+                    seconds = max(0, Int(now().duration(to: grant.expiry).components.seconds))
+                } else { seconds = rule.minutes * 60 }
+                let expiry = Date.now.addingTimeInterval(Double(seconds)).formatted(date: .omitted, time: .shortened)
+                suffix = String(localized: .policyExpiry(minutes: (seconds + 59) / 60, time: expiry))
             }
             let scope = rule.scope
             let source = scope.restrictionReason.map { "\(rule.app) (\($0))" } ?? rule.app
             la.localizedReason = "\(source) · \(rule.key) …\(scope.fingerprint.suffix(10)) · \(scope.operationTitle) · \(suffix)"
+            if count > 1 { la.localizedReason += " · ×\(count)" }
+            if let selection = choices[request.id]?.remember, !requiresSaveAuthentication(request.secret) {
+                let summary = ApprovalRange(selection).ruleTitle(minutes: rule.minutes)
+                la.localizedReason += " · \(String(localized: .approvalSave)) · \(summary)"
+            }
             if let answer = try await challenge?(request.secret, la, la.localizedReason) { return answer }
         }
         return try await context.evaluate(requireBiometrics: request.secret.authenticationRequirement == .biometryCurrent)
     }
 
-    public func authenticatedContext(for request: SignatureRequest, context: any AuthenticationContextProtocol) async throws -> (any AuthenticationContextProtocol)? {
-        try checkPolicy()
-        try Task.checkCancellation()
-        expire()
-        let rule = rule(for: request)
-        let scope = rule.scope
-        if rule.denied || (!scope.reusable && rules.contains(where: { $0.denied && $0.scope.keyID == scope.keyID })) {
-            record(rule, String(localized: .activityDenied))
-            throw PolicyFailure.denied
+    private func baseline(_ request: SignatureRequest, rule: AuthorizationRule) -> ResolvedPolicy {
+        if policy != nil {
+            return snapshot.resolver.resolve(activeRequests[request.id] ?? PolicyRequest(request)).policy
         }
-        if !request.secret.authenticationRequirement.required && rule.minutes == 0 { return context }
+        guard rules.contains(where: { $0.scope == rule.scope }),
+              let decision = PolicyDecision(rawValue: rule.denied ? -1 : rule.minutes) else { return .unmatched }
+        return .matched(decision)
+    }
+
+    public func authenticatedContext(for request: SignatureRequest, context: any AuthenticationContextProtocol) async throws -> (any AuthenticationContextProtocol)? {
         let start = generation
-        do {
-            if scope.reusable, rule.minutes > 0 {
-                return try await sharedAuthentication(request, rule: rule, context: context)
+        let deadline = deadlines[request.id] ?? ContinuousClock.now.advanced(by: approvalTimeout)
+        var candidate = context
+        defer { saveWaiters[request.id] = nil }
+        while true {
+            try checkPolicy()
+            try Task.checkCancellation()
+            guard start == generation, !rejected.contains(request.id), ContinuousClock.now < deadline else {
+                throw CancellationError()
             }
-            return try await waitForAuthentication(for: request, context: context)
-        } catch {
-            if start == generation { record(rule, String(localized: .activityUnapproved)) }
-            throw error
+            expire()
+            var rule = rule(for: request)
+            let scope = rule.scope
+            if rule.denied || (policy == nil && !scope.reusable && rules.contains(where: { $0.denied && $0.scope.keyID == scope.keyID })) {
+                record(rule, String(localized: .activityDenied))
+                throw PolicyFailure.denied
+            }
+            if waitsForSave(request) {
+                await waitForSaveChange(request.id, until: deadline)
+                continue
+            }
+            saveWaiters[request.id] = nil
+            if !request.secret.authenticationRequirement.required && rule.minutes == 0 && policy == nil { return candidate }
+            let original = baseline(request, rule: rule)
+            do {
+                if interactive {
+                    if original != .singleRequest, let grant = grants[scope],
+                       grant.baseline == original, let context = grant.context {
+                        if grant.uses == 0 { grants[scope]?.pending.insert(request.id) }
+                        return context
+                    }
+                    return try await enqueueApproval(request, rule: rule, original: original, deadline: deadline)
+                }
+                // A damaged process chain can have the same labels and paths
+                // as a previous valid one. Require current verification too.
+                if original == .singleRequest {
+                    return try await waitForAuthentication(for: request, context: candidate, deadline: deadline)
+                }
+                if let grant = grants[scope] {
+                    rule.minutes = grant.approvedMinutes
+                    if grant.uses == 0, let choice = grant.pending.compactMap({ choices[$0] }).first {
+                        choices[request.id] = choice
+                    }
+                } else if let flight = flights[scope] { rule.minutes = flight.rule.minutes }
+                else if let choice = try selection(for: request, baseline: original) {
+                    rule.minutes = choice.minutes
+                    choices[request.id] = choice
+                }
+                if scope.reusable, rule.minutes > 0 {
+                    return try await sharedAuthentication(request, rule: rule, context: candidate,
+                                                          baseline: original, deadline: deadline)
+                }
+                return try await waitForAuthentication(for: request, context: candidate, deadline: deadline)
+            } catch is ReassessApproval {
+                continue
+            } catch Recovery.expired {
+                try Task.checkCancellation()
+                guard generation == start, !rejected.contains(request.id) else { throw CancellationError() }
+                candidate = self.context(for: request)
+            } catch {
+                if start == generation { record(rule, String(localized: .activityUnapproved)) }
+                throw error
+            }
         }
     }
 
     private func sharedAuthentication(_ request: SignatureRequest, rule: AuthorizationRule,
-                                      context: any AuthenticationContextProtocol) async throws -> any AuthenticationContextProtocol {
+                                      context: any AuthenticationContextProtocol, baseline: ResolvedPolicy,
+                                      deadline: ContinuousClock.Instant) async throws -> any AuthenticationContextProtocol {
         let scope = rule.scope
-        if let grant = grants[scope] {
+        if let grant = grants[scope], let current = grant.context {
             if grant.uses == 0 { grants[scope]?.pending.insert(request.id) }
-            return grant.context
+            return current
         }
-        // A duplicate registration must never replace a suspended continuation.
         guard flights[scope]?.waiters[request.id] == nil else { throw PolicyFailure.invalid }
         let id = flights[scope]?.id ?? UUID()
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (waiter: CheckedContinuation<Void, any Error>) in
                 if flights[scope] == nil {
-                    let task = evaluation(context, request: request, rule: rule)
-                    flights[scope] = Flight(id: id, context: context, task: task)
+                    let previous = grants[scope]
+                    let task = evaluation(context, request: request, rule: rule, deadline: deadline)
+                    flights[scope] = Flight(id: id, rule: rule, context: context, task: task,
+                                           choice: choices[request.id], restoring: previous?.id, baseline: baseline, generation: generation)
                     Task {
                         let result = await task.result
                         self.completeFlight(id, rule: rule, result: result)
@@ -398,56 +711,104 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
                 guard self.flights[scope]?.id == id,
                       let waiter = self.flights[scope]?.waiters.removeValue(forKey: request.id) else { return }
                 waiter.resume(throwing: CancellationError())
-                if self.flights[scope]?.waiters.isEmpty == true { self.revoke(scope) }
+                if self.flights[scope]?.waiters.isEmpty == true { self.cancelFlight(scope) }
             }
         }
-        // The socket may have closed while the approval was being handed off.
-        guard let grant = grants[scope], grant.id == id else { throw CancellationError() }
+        guard let grant = pendingSave(for: request)?.approval ?? grants[scope],
+              grant.id == id, let current = grant.context else { throw CancellationError() }
         if Task.isCancelled {
             abandonDelivery(request.id, scope: scope)
             throw CancellationError()
         }
-        return grant.context
+        return current
+    }
+
+    func participantCount(for scope: AuthorizationScope) -> Int {
+        flights[scope]?.waiters.count ?? 0
     }
 
     private func completeFlight(_ id: UUID, rule: AuthorizationRule, result: Result<Bool, any Error>) {
         let scope = rule.scope
         guard flights[scope]?.id == id, let flight = flights.removeValue(forKey: scope) else { return }
         do {
+            try checkPolicy()
+            guard flight.generation == generation else { throw CancellationError() }
+            let prior = grants[scope]
+            if let restoring = flight.restoring {
+                guard let prior, prior.id == restoring else { throw CancellationError() }
+                guard prior.expiry > now() else {
+                    grants.removeValue(forKey: scope)
+                    throw Recovery.expired
+                }
+            }
             guard try result.get() else { throw CancellationError() }
-            grants[scope] = Grant(id: id, rule: rule, uses: 0, pending: Set(flight.waiters.keys),
-                                  expiry: now().advanced(by: .seconds(30)), context: flight.context)
+            let ids = Set(flight.waiters.keys)
+            grants[scope] = Grant(id: id, rule: rule, uses: prior?.uses ?? 0,
+                                  pending: prior == nil ? ids : [], lastUse: prior?.lastUse,
+                                  expiry: prior?.expiry ?? now().advanced(by: .seconds(30)),
+                                  baseline: flight.baseline, approvedMinutes: rule.minutes, context: flight.context)
+            if let choice = flight.choice {
+                for requestID in ids { choices[requestID] = choice }
+            }
             for waiter in flight.waiters.values { waiter.resume() }
         } catch {
             invalidate(flight.context.laContext)
+            let cancelled = error is CancellationError || Self.userCancelled(error)
+            if !cancelled, let restoring = flight.restoring, grants[scope]?.id == restoring {
+                grants.removeValue(forKey: scope)
+            }
             for waiter in flight.waiters.values { waiter.resume(throwing: error) }
         }
+    }
+
+    /// Called only when a provider explicitly reports that no signature was made.
+    func recoverAccess(for request: SignatureRequest, old: (any AuthenticationContextProtocol)?) async throws -> any AuthenticationContextProtocol {
+        let scope = AuthorizationScope(request)
+        guard var grant = grants[scope], grant.uses > 0 else { throw PolicyFailure.unavailable }
+        if let previous = grant.context, previous.laContext === old?.laContext {
+            invalidate(previous.laContext)
+            grant.context = nil
+            grants[scope] = grant
+        }
+        guard let restored = try await authenticatedContext(for: request, context: context(for: request))
+        else { throw CancellationError() }
+        return restored
     }
 
     private func abandonDelivery(_ request: UUID, scope: AuthorizationScope) {
         guard grants[scope]?.uses == 0 else { return }
         grants[scope]?.pending.remove(request)
-        if grants[scope]?.pending.isEmpty == true { revoke(scope) }
+        if grants[scope]?.pending.isEmpty == true { invalidateApproval(scope) }
     }
 
     func context(for request: SignatureRequest) -> AuthenticationContext {
-        AuthenticationContext(secret: request.secret, requests: [request], force: rule(for: request).minutes > 0)
+        AuthenticationContext(secret: request.secret, requests: [request], force: policy != nil || rule(for: request).minutes > 0)
     }
 
     func validate(_ request: SignatureRequest, context: (any AuthenticationContextProtocol)?, generation: UUID) throws {
         try Task.checkCancellation()
         try checkPolicy()
-        guard generation == self.generation, let context else { throw CancellationError() }
-        if context.valid(for: request), rule(for: request).minutes == 0 { return }
-        let scope = AuthorizationScope(request)
-        guard let grant = grants[scope], grant.expiry > now(),
-              grant.context.laContext === context.laContext else { throw CancellationError() }
+        guard generation == self.generation, !rejected.contains(request.id),
+              deadlines[request.id].map({ ContinuousClock.now < $0 }) ?? true, let context else { throw CancellationError() }
+        let current = rule(for: request)
+        guard !current.denied else { throw PolicyFailure.denied }
+        let scope = current.scope
+        if let grant = pendingSave(for: request)?.approval ?? grants[scope],
+           let stored = grant.context, stored.laContext === context.laContext {
+            guard grant.expiry > now(), grant.baseline == baseline(request, rule: current) else { throw CancellationError() }
+            return
+        }
+        guard context.valid(for: request), (choices[request.id]?.minutes ?? current.minutes) == 0 else { throw CancellationError() }
     }
 
     func signed(_ request: SignatureRequest) {
-        let rule = rule(for: request)
+        var rule = rule(for: request)
+        if let choice = choices[request.id] { rule.minutes = choice.minutes }
         var reused = false
-        if var grant = grants[rule.scope] {
+        let save = pendingSave(for: request)
+        if var grant = save?.approval ?? grants[rule.scope], grant.baseline == baseline(request, rule: rule),
+           (choices[request.id]?.minutes ?? grant.approvedMinutes) > 0 {
+            rule.minutes = grant.approvedMinutes
             reused = grant.uses > 0
             if !reused {
                 grant.pending.removeAll()
@@ -455,28 +816,32 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
             }
             grant.uses += 1
             grant.lastUse = Date()
-            grants[rule.scope] = grant
+            if let save { save.approval = grant }
+            else { grants[rule.scope] = grant }
         }
+        if let minutes = preferences.removeValue(forKey: request.id) { rememberMinutes(minutes) }
         uses += 1
         if reused { reuses += 1 }
         let result: LocalizedStringResource = reused ? .activityReused : (rule.scope.reusable ? .activitySigned : .activitySingle)
         record(rule, String(localized: result))
+        delivered(request, rule: rule)
         onSuccess?(rule, reused)
     }
 
     func signingFailed(_ request: SignatureRequest, context: (any AuthenticationContextProtocol)?) {
         let scope = AuthorizationScope(request)
-        if let grant = grants[scope], grant.context.laContext === context?.laContext { revoke(scope) }
+        if let save = pendingSave(for: request) { cancelSave(save.id) }
+        else if let grant = grants[scope], grant.context?.laContext === context?.laContext { revoke(scope) }
     }
 
-    func waitForAuthentication(for request: SignatureRequest, context: any AuthenticationContextProtocol) async throws -> any AuthenticationContextProtocol {
+    func waitForAuthentication(for request: SignatureRequest, context: any AuthenticationContextProtocol, deadline requested: ContinuousClock.Instant? = nil) async throws -> any AuthenticationContextProtocol {
         waitingRequests.insert(request)
         defer {
             waitingRequests.remove(request)
             if let abandoned = approved.removeValue(forKey: request.id) { release(abandoned, for: request) }
             if waitingRequests.isEmpty { batchActive = false }
         }
-        let deadline = ContinuousClock.now.advanced(by: approvalTimeout)
+        let deadline = requested ?? ContinuousClock.now.advanced(by: approvalTimeout)
         let threshold = batchThreshold()
         while waitingRequests.contains(request), ContinuousClock.now < deadline {
             try Task.checkCancellation()
@@ -497,8 +862,11 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
                 try await Task.sleep(for: .milliseconds(40))
                 continue
             }
+            evaluating = request.id
             activeContext = context
-            let task = evaluation(context, request: request, rule: rule(for: request), deadline: deadline)
+            var rule = rule(for: request)
+            if let choice = choices[request.id] { rule.minutes = choice.minutes }
+            let task = evaluation(context, request: request, rule: rule, deadline: deadline)
             activeTask = task
             let success = await withTaskCancellationHandler {
                 (try? await task.value) == true
@@ -506,6 +874,7 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
                 task.cancel()
                 Task { @MainActor in context.laContext?.invalidate() }
             }
+            evaluating = nil
             activeContext = nil
             activeTask = nil
             if task.isCancelled && batchActive { continue }
@@ -519,7 +888,9 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
         let pending = waitingRequests.filter { approved[$0.id] == nil }
         return Dictionary(grouping: pending) { request in
             let scope = AuthorizationScope(request)
-            return Batch(scope: scope, unique: scope.reusable ? nil : request.id)
+            let verified = policy == nil ? scope.reusable :
+                (activeRequests[request.id] ?? PolicyRequest(request)).authenticationScope != nil
+            return Batch(scope: scope, unique: verified ? nil : request.id)
         }.values.map { $0.sorted() }
     }
 
@@ -533,8 +904,9 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
         guard !reviewing, batchActive, let first = requests.first,
               batchableRequests.contains(where: { requests.isSubset(of: $0) }) else { throw PolicyFailure.invalid }
         reviewing = true
-        defer { reviewing = false }
-        let context = AuthenticationContext(secret: first.secret, requests: requests)
+        reviewingIDs = Set(requests.map(\.id))
+        defer { reviewing = false; reviewingIDs.removeAll() }
+        let context = AuthenticationContext(secret: first.secret, requests: requests, force: policy != nil)
         reviewContext = context.laContext
         let task = evaluation(context, request: first, rule: rule(for: first))
         reviewTask = task
@@ -546,5 +918,350 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
             return
         }
         for request in requests { approved[request.id] = context }
+    }
+}
+
+// MARK: - Delivery and policy commit
+extension AuthenticationHandler {
+    private func selection(for request: SignatureRequest, baseline: ResolvedPolicy) throws -> ApprovalChoice? {
+        guard let item = activeRequests[request.id], item.authenticationScope != nil,
+              let choice = try approvalChoice?(item, baseline) else { return nil }
+        guard AuthorizationRule.durations.contains(choice.minutes) else { throw PolicyFailure.invalid }
+        switch baseline {
+        case .unmatched: break
+        case .matched(let limit), .chooseUpTo(let limit):
+            guard choice.minutes <= limit.rawValue, choice.remember == nil else { throw PolicyFailure.denied }
+        default: throw PolicyFailure.denied
+        }
+        if choice.remember != nil {
+            guard policy != nil else { throw PolicyFailure.unavailable }
+            proposals[choice.id] = try PendingSave(choice: choice, request: request, item: item,
+                                                    snapshot: snapshot, generation: generation)
+        }
+        return choice
+    }
+
+    // Remain registered until the request resumes so adopt() never rejects an
+    // unapproved waiter. Stream cancellation affects this socket alone.
+    private func waitForSaveChange(_ id: UUID, until deadline: ContinuousClock.Instant) async {
+        let (changes, signal) = AsyncStream<Void>.makeStream()
+        saveWaiters[id] = signal
+        let timer = Task {
+            do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
+            signal.finish()
+        }
+        defer { timer.cancel() }
+        var iterator = changes.makeAsyncIterator()
+        _ = await iterator.next()
+    }
+
+    private func wakeSaveWaiters() {
+        for signal in saveWaiters.values { signal.finish() }
+    }
+
+    private func pendingSave(for request: SignatureRequest) -> PendingSave? {
+        guard let choice = choices[request.id] else { return nil }
+        return pendingSaves[choice.id]
+    }
+
+    func waitsForSave(_ request: SignatureRequest) -> Bool {
+        if interactive, let grant = grants[AuthorizationScope(request)], grant.uses == 0,
+           grant.pending.contains(where: { choices[$0]?.remember != nil }) { return true }
+        guard !pendingSaves.isEmpty else { return false }
+        let item = activeRequests[request.id] ?? PolicyRequest(request)
+        return pendingSaves.values.contains {
+            !$0.failed && !$0.deliveries.contains(request.id) && $0.affects(item, current: snapshot)
+        }
+    }
+
+    /// No suspension point between this registration and the socket write.
+    func prepareDelivery(_ request: SignatureRequest) throws {
+        guard let choice = choices[request.id], choice.remember != nil else { return }
+        if let save = pendingSaves[choice.id] {
+            guard save.deliveries.contains(request.id) else { throw PolicyFailure.stale }
+            return
+        }
+        guard let save = proposals.removeValue(forKey: choice.id), generation == save.generation else {
+            throw PolicyFailure.stale
+        }
+        // The exact signature has just passed validate(). A change to a wider
+        // selection can invalidate its persistence without blocking delivery.
+        if !save.valid(in: snapshot) { save.failed = true }
+        if choice.minutes > 0 { save.approval = grants.removeValue(forKey: save.scope) }
+        save.deliveries = Set(choices.compactMap { $0.value.id == choice.id ? $0.key : nil })
+        pendingSaves[save.id] = save
+        if interactive { approvals.reassess { waitsForSave($0) } }
+        wakeSaveWaiters()
+    }
+
+    private func endDelivery(_ id: UUID) {
+        guard let choice = choices.removeValue(forKey: id) else { return }
+        guard let save = pendingSaves[choice.id] else {
+            if !choices.values.contains(where: { $0.id == choice.id }),
+               !flights.values.contains(where: { $0.choice?.id == choice.id }) {
+                proposals[choice.id] = nil
+            }
+            return
+        }
+        save.deliveries.remove(id)
+        guard save.deliveries.isEmpty else { return }
+        if save.deliveredAt == nil || save.failed { cancelSave(save.id) }
+        else if save.authenticated { commitSave(save) }
+    }
+
+    private func delivered(_ request: SignatureRequest, rule: AuthorizationRule) {
+        guard let choice = choices[request.id], let save = pendingSaves[choice.id], save.deliveredAt == nil else { return }
+        save.deliveredAt = now()
+        ruleSaveFailed = false
+        guard !save.failed else { reportSaveFailure(save); return }
+        guard requiresSaveAuthentication(request.secret) else {
+            save.authenticated = true
+            return
+        }
+        let context = LAContext()
+        save.authentication = context
+        let deadline = ContinuousClock.now.advanced(by: saveTimeout)
+        save.timer = Task { [weak self, weak save] in
+            do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
+            if let save { self?.failSaveAuthentication(save) }
+        }
+        save.task = Task { [weak self, weak save] in
+            guard let self, let save else { return }
+            do {
+                let range = ApprovalRange(save.proposal.scope)
+                let reason = "\(String(localized: .approvalSaving)) · \(rule.app) · \(range.ruleTitle(minutes: choice.minutes)) · \(rule.key) · \(rule.scope.operationTitle)"
+                if interactive {
+                    let offer = ApprovalBatch.Offer(mode: .save, minutes: choice.minutes, sources: [range])
+                    _ = try await approvals.enqueue(request, scope: nil, offer: offer, deadline: deadline) {
+                        [weak self] batch, _, _, _ in
+                        guard let self, self.pendingSaves[save.id] === save else { throw CancellationError() }
+                        batch.invalidate = { context.invalidate() }
+                        try await self.confirmSave(context, reason: reason)
+                        return nil
+                    }
+                } else { try await confirmSave(context, reason: reason) }
+                guard !Task.isCancelled, ContinuousClock.now < deadline,
+                      pendingSaves[save.id] === save else { throw CancellationError() }
+                save.authenticated = true
+                save.timer?.cancel()
+                if save.deliveries.isEmpty { commitSave(save) }
+            } catch { failSaveAuthentication(save) }
+        }
+    }
+
+    private func confirmSave(_ context: LAContext, reason: String) async throws {
+        let accepted: Bool
+        if let saveAuthentication { accepted = try await saveAuthentication(context, reason) }
+        else { accepted = try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) }
+        guard accepted else { throw CancellationError() }
+    }
+
+    private func reportSaveFailure(_ save: PendingSave) {
+        ruleSaveFailed = true
+        if interactive, generation == save.generation { approvals.reportFailure() }
+    }
+
+    private func failSaveAuthentication(_ save: PendingSave) {
+        guard pendingSaves[save.id] === save, !save.authenticated, !save.failed else { return }
+        failPersistence(save)
+    }
+
+    private func failPersistence(_ save: PendingSave) {
+        save.failed = true
+        save.stop()
+        if save.deliveredAt != nil { reportSaveFailure(save) }
+        wakeSaveWaiters()
+        // Frozen deliveries may still be signing. They share this approval,
+        // but a failed save must never make it reusable by later requests.
+        if save.deliveries.isEmpty { cancelSave(save.id) }
+    }
+
+    private func cancelSaves(for scope: AuthorizationScope) {
+        for (id, save) in pendingSaves where save.scope == scope { cancelSave(id) }
+    }
+
+    private func cancelSave(_ id: UUID) {
+        guard let save = pendingSaves.removeValue(forKey: id) else { return }
+        save.stop()
+        wakeSaveWaiters()
+        if save.deliveredAt != nil && !save.failed { reportSaveFailure(save) }
+        invalidate(save.approval?.context?.laContext)
+        for request in save.deliveries {
+            reject(request)
+            choices.removeValue(forKey: request)
+        }
+    }
+
+    private func commitSave(_ save: PendingSave) {
+        guard pendingSaves[save.id] === save, !save.failed, save.authenticated, let start = save.deliveredAt,
+              let policy, !isPaused, generation == save.generation, sessionActive(),
+              save.valid(in: snapshot) else { cancelSave(save.id); return }
+        do {
+            try checkPolicy()
+            let next = save.applying(to: snapshot)
+            let anchor = try policy.save(next, replacing: policyData)
+            policyData = anchor
+            pendingSaves.removeValue(forKey: save.id)
+            save.stop()
+            adopt(next)
+            guard let grant = save.approval else { return }
+            let result = next.resolver.resolve(save.origin).policy
+            guard case .matched(let decision) = result else { invalidate(grant.context?.laContext); return }
+            let minutes = min(decision.rawValue, grant.approvedMinutes)
+            let end = start.advanced(by: .seconds(minutes * 60))
+            guard minutes > 0, end > now() else { invalidate(grant.context?.laContext); return }
+            grants[save.scope] = Grant(id: grant.id, rule: grant.rule, uses: grant.uses, lastUse: grant.lastUse,
+                                       expiry: end, baseline: result, approvedMinutes: minutes, context: grant.context)
+        } catch {
+            cancelSave(save.id)
+            // Failure after the Keychain update is ambiguous. Read the actual
+            // anchor, and never replay a response or manufacture a timed grant.
+            do { try reload(policy) } catch { failPolicy(error); lock() }
+        }
+    }
+
+    private func forgetHardware(_ key: AuthorizationKeyID) {
+        guard let policy else { return }
+        var next = snapshot
+        next.forgetHardware(key)
+        guard next != snapshot else { return }
+        do {
+            try verifyAnchor()
+            policyData = try policy.save(next, replacing: policyData)
+            adopt(next)
+        } catch { failPolicy(error); lock() }
+    }
+}
+
+// MARK: - Interactive approval
+extension AuthenticationHandler {
+    private func enqueueApproval(_ request: SignatureRequest, rule: AuthorizationRule, original: ResolvedPolicy,
+                                 deadline: ContinuousClock.Instant) async throws -> AuthenticationContext {
+        let item = activeRequests[request.id] ?? PolicyRequest(request)
+        let state = snapshot
+        let restoring = original == .singleRequest ? nil : grants[rule.scope]
+        var offer = ApprovalBatch.Offer(mode: .restricted, minutes: 0, maximum: 0)
+        if let restoring {
+            offer = .init(mode: .restore, minutes: restoring.approvedMinutes)
+        } else if let exact = item.authenticationScope {
+            let resolution = state.resolver.resolve(item)
+            switch original {
+            case .unmatched, .chooseUpTo:
+                let preference = preferredMinutes()
+                let limit: Int
+                if case .chooseUpTo(let decision) = original { limit = decision.rawValue }
+                else { limit = 60 }
+                let initial = AuthorizationRule.durations.contains(preference) && preference <= limit ? preference : 0
+                offer = .init(mode: .first, minutes: initial, maximum: limit, canSave: original == .unmatched)
+            case .matched(let decision):
+                let mode: ApprovalPanel.Mode = switch matchedMode() {
+                case .direct: .direct
+                case .simple: .simple
+                case .full: .full
+                }
+                let canSave = mode == .full && resolution.retained.isEmpty
+                offer = .init(mode: mode, minutes: decision.rawValue, maximum: canSave ? 60 : decision.rawValue,
+                              canSave: canSave)
+            case .singleRequest: break
+            case .unavailable: throw PolicyFailure.unavailable
+            }
+            // The selected duration and local ceiling can both differ from
+            // the saved rule. All winning sources have the same decision.
+            offer.matchedMinutes = resolution.sources.first?.decision.rawValue
+            offer.locallyLimited = !resolution.retained.isEmpty
+            offer.sources = resolution.sources.map { ApprovalRange($0.scope) }.sorted {
+                String(describing: $0) < String(describing: $1)
+            }
+            if offer.canSave {
+                offer.groups = state.resolver.groups.compactMap { id, members in
+                    members.contains(exact.key) && state.checkpoints[id]?.fork == nil ? id : nil
+                }.sorted { $0.uuidString < $1.uuidString }
+                offer.separateAuthentication = requiresSaveAuthentication(request.secret)
+            }
+        }
+        let epoch = generation
+        let result = try await approvals.enqueue(request, scope: item.authenticationScope, offer: offer,
+                                                 deadline: deadline, received: deadline - approvalTimeout) {
+            [weak self] batch, minutes, remember, edited in
+            guard let self, epoch == self.generation else { throw CancellationError() }
+            return try await self.authenticateBatch(batch, minutes: minutes, remember: remember, edited: edited,
+                                                    original: original, presented: state, restoring: restoring?.id)
+        }
+        guard let result else { throw CancellationError() }
+        if Task.isCancelled || generation != epoch || rejected.contains(request.id) || ContinuousClock.now >= deadline {
+            release(result, for: request)
+            throw CancellationError()
+        }
+        return result
+    }
+
+    private func authenticateBatch(_ batch: ApprovalBatch, minutes: Int, remember: ApprovalRange?, edited: Bool,
+                                   original: ResolvedPolicy, presented: PolicySnapshot,
+                                   restoring: UUID?) async throws -> AuthenticationContext {
+        try checkPolicy()
+        let epoch = generation
+        guard let first = batch.members.first?.request, let item = activeRequests[first.id] else {
+            throw CancellationError()
+        }
+        var rule = rule(for: first)
+        let scope = rule.scope
+        guard !rule.denied, baseline(first, rule: rule) == original else { throw PolicyFailure.stale }
+        if waitsForSave(first) { throw ReassessApproval() }
+        let prior = original == .singleRequest ? nil : grants[scope]
+        guard prior?.id == restoring else { throw ReassessApproval() }
+        if let prior, prior.expiry <= now() { expire(); throw ReassessApproval() }
+        let selection = item.authenticationScope.flatMap { exact in remember.map { $0.scope(for: exact) } }
+        let choice = ApprovalChoice(minutes: minutes, remember: selection)
+        if remember != nil {
+            let proposal = try PendingSave(choice: choice, request: first, item: item, snapshot: presented,
+                                           generation: epoch)
+            guard proposal.valid(in: snapshot) else { throw ReassessApproval() }
+            proposals[choice.id] = proposal
+        }
+        rule.minutes = minutes
+        let requests = Set(batch.members.map(\.request))
+        for request in requests {
+            choices[request.id] = choice
+            if edited && original == .unmatched { preferences[request.id] = minutes }
+        }
+        let context = AuthenticationContext(secret: first.secret, requests: requests, force: true)
+        batch.invalidate = { [weak self] in self?.invalidate(context.laContext) }
+        let accepted: Bool
+        do {
+            accepted = try await evaluate(context, request: first, rule: rule, count: requests.count)
+        } catch {
+            if let restoring, grants[scope]?.id == restoring, !Task.isCancelled,
+               !(error is CancellationError), !Self.userCancelled(error) {
+                invalidateApproval(scope)
+            }
+            throw error
+        }
+        try Task.checkCancellation()
+        try checkPolicy()
+        guard accepted, epoch == generation, !batch.members.isEmpty else { throw CancellationError() }
+        if let prior {
+            guard grants[scope]?.id == prior.id else { throw CancellationError() }
+            if prior.expiry <= now() {
+                grants.removeValue(forKey: scope)
+                throw ReassessApproval()
+            }
+        }
+        let live = Set(batch.members.filter { $0.deadline > .now }.map(\.id))
+        guard !live.isEmpty else { throw CancellationError() }
+        for request in requests where !live.contains(request.id) { _ = context.finish(request) }
+        if minutes > 0 {
+            guard item.authenticationScope != nil else { throw PolicyFailure.invalid }
+            grants[scope] = Grant(id: batch.id, rule: rule, uses: prior?.uses ?? 0,
+                                  pending: prior == nil ? live : [], lastUse: prior?.lastUse,
+                                  expiry: prior?.expiry ?? now().advanced(by: approvalTimeout), baseline: original,
+                                  approvedMinutes: minutes, context: context)
+            approvals.reassess { AuthorizationScope($0) == scope }
+        }
+        return context
+    }
+
+    private static func userCancelled(_ error: any Error) -> Bool {
+        guard let error = error as? LAError else { return false }
+        return [.userCancel, .systemCancel, .appCancel].contains(error.code)
     }
 }

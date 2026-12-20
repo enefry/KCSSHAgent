@@ -1,9 +1,9 @@
 import SwiftUI
 import SecretAgentKit
+import SecretKit
 
 struct AuthorizationView: View {
     let runtime: Runtime
-    @State private var currentTime = Date()
     let activity: Bool
     @State private var rebuilding = false
     @State private var failure: String?
@@ -14,7 +14,7 @@ struct AuthorizationView: View {
             if activity {
                 activitySection
             } else {
-                WorkspaceHeading(icon: "checkmark.shield", title: String(localized: .workspaceAuthorization), subtitle: String(localized: .policySubtitle))
+                WorkspaceHeading(icon: "checkmark.shield", title: String(localized: .workspaceAuthorization), subtitle: String(localized: .manageHelp))
                 policySections
             }
         }
@@ -29,7 +29,6 @@ struct AuthorizationView: View {
         .task {
             while !Task.isCancelled {
                 handler.expire()
-                currentTime = .now
                 try? await Task.sleep(for: .seconds(1))
             }
         }
@@ -47,30 +46,8 @@ struct AuthorizationView: View {
                 if let failure { Text(failure).foregroundStyle(.red) }
             }
         }
-        Section(.policyActive) {
-            if handler.grants.isEmpty { Text(.policyEmpty).foregroundStyle(.secondary) }
-            ForEach(Array(handler.grants.values)) { grant in
-                HStack {
-                    RuleLabel(rule: grant.rule)
-                    Spacer()
-                    VStack(alignment: .trailing) {
-                        Text(.grantUsage(seconds: grant.remaining, uses: grant.uses)).id(currentTime)
-                        if let last = grant.lastUse { Text(last, style: .time).foregroundStyle(.secondary) }
-                    }
-                    Button(.grantRevoke) { handler.revoke(grant.rule.scope) }
-                }
-            }
-        }
-        Section(.policyRules) {
-            Text(.policyRulesHelp)
-            ForEach(handler.rules) { rule in
-                HStack {
-                    RuleLabel(rule: rule)
-                    Spacer()
-                    Text(rule.summary)
-                    Button(.secretListEditButton) { runtime.navigation.editor = .rule(rule) }
-                }
-            }
+        if !handler.policyUnavailable {
+            AuthorizationBrowser(runtime: runtime, catalog: handler.catalog)
         }
         Button(.activityShow, systemImage: "clock.arrow.circlepath") {
             runtime.navigation.page = .activity
@@ -93,10 +70,11 @@ struct AuthorizationView: View {
                         Text(event.result)
                         Text(event.date, style: .time).foregroundStyle(.secondary)
                     }
-                    if event.rule.scope.reusable {
+                    if event.rule.canSave, let verified = event.rule.applicationRule {
                         Button(.activitySetRule) {
-                            let rule = handler.rules.first { $0.id == event.rule.id } ?? event.rule
-                            runtime.navigation.editor = .rule(rule)
+                            let state = handler.catalog
+                            let saved = state.rule(verified.application, verified.scope)
+                            runtime.navigation.editor = .rule(PolicyDraft(state, rule: saved ?? verified))
                         }.disabled(handler.policyUnavailable)
                     }
                 }
@@ -105,15 +83,7 @@ struct AuthorizationView: View {
     }
 }
 
-private extension AuthorizationRule {
-    var summary: String {
-        if denied { return String(localized: .policyDeny) }
-        let duration = minutes == 0 ? String(localized: .policyAsk) : String(localized: .policyMinutes(minutes: minutes))
-        return duration + " · " + notices.title
-    }
-}
-
-private extension NoticeMode {
+extension NoticeMode {
     var title: String {
         switch self {
         case .silent: String(localized: .noticeSilent)
@@ -124,7 +94,7 @@ private extension NoticeMode {
     }
 }
 
-private struct RuleLabel: View {
+struct RuleLabel: View {
     let rule: AuthorizationRule
 
     // A signed process path points at the executable. Use the enclosing app only
@@ -150,74 +120,6 @@ private struct RuleLabel: View {
                     Text(reason).font(.callout).foregroundStyle(.orange)
                 }
             }
-        }
-    }
-}
-
-struct RuleEditor: View {
-    let handler: AuthenticationHandler
-    @State var rule: AuthorizationRule
-    let dismiss: () -> Void
-    @State private var error: String?
-    @State private var saving = false
-    private var existing: AuthorizationRule? { handler.rules.first { $0.id == rule.id } }
-
-    var body: some View {
-        WorkspaceForm {
-            WorkspaceHeading(icon: "checkmark.shield", title: String(localized: .policyEdit), subtitle: rule.app + " · " + rule.key)
-            Section(.policyScope) {
-                LabeledContent(String(localized: .policyTarget), value: rule.scope.operationTitle)
-                LabeledContent(String(localized: .keyFingerprint)) {
-                    Text(rule.scope.fingerprint).font(.system(.callout, design: .monospaced))
-                }
-                LabeledContent(String(localized: .policyApp), value: rule.scope.identity.joined(separator: " → "))
-                LabeledContent(String(localized: .policyOriginal), value: existing?.summary ?? String(localized: .policyDefault))
-            }.textSelection(.enabled)
-            Section(.policyTitle) {
-                Toggle(.policyAlwaysDeny, isOn: $rule.denied)
-                if !rule.denied {
-                    Picker(.policyDuration, selection: $rule.minutes) {
-                        ForEach(AuthorizationRule.durations, id: \.self) { duration in
-                            Text(duration == 0 ? String(localized: .policyAsk) : String(localized: .policyMinutes(minutes: duration))).tag(duration)
-                        }
-                    }
-                    Picker(.noticeSuccess, selection: $rule.notices) {
-                        ForEach(NoticeMode.allCases, id: \.self) { Text($0.title).tag($0) }
-                    }
-                    Text(.policyDurationHelp)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            if let error { Text(error).foregroundStyle(.red) }
-        }
-        .safeAreaInset(edge: .bottom) {
-            ViewThatFits(in: .horizontal) {
-                HStack { removeButton; Spacer(); saveButtons }
-                VStack(alignment: .leading, spacing: 12) {
-                    removeButton
-                    HStack { Spacer(); saveButtons }
-                }
-            }
-            .padding(.horizontal, 28).padding(.vertical, 16).background(.bar)
-        }
-        .disabled(saving)
-    }
-
-    @ViewBuilder private var removeButton: some View {
-        if existing != nil { Button(.policyRemoveReset, role: .destructive) { save(true) } }
-    }
-
-    @ViewBuilder private var saveButtons: some View {
-        Button(.editCancelButton) { dismiss() }.keyboardShortcut(.cancelAction)
-        Button(.verifySave) { save(false) }.buttonStyle(.borderedProminent)
-    }
-
-    private func save(_ remove: Bool) {
-        saving = true
-        Task {
-            defer { saving = false }
-            do { try await handler.update(rule, remove: remove); dismiss() }
-            catch { self.error = String(localized: .policyEditFailure) }
         }
     }
 }

@@ -75,7 +75,7 @@ private final class TestStorage: VaultStorage, @unchecked Sendable {
         lock.withLock { values[collection]?[id] = nil }
     }
     func receive(from sender: TestStorage) {
-        for item in [Collection.header, .key, .deletion] {
+        for item in Collection.allCases where item.sync {
             let data = sender.list(item)
             lock.withLock { values[item] = data }
         }

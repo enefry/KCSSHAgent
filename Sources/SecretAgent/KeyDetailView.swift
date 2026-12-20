@@ -1,6 +1,7 @@
 import SwiftUI
 import SecretAgentKit
 import Common
+import SecretKit
 import VaultKit
 
 struct KeyDetailView: View {
@@ -38,6 +39,9 @@ struct KeyDetailView: View {
                     Text(key.openSSH).font(.system(.callout, design: .monospaced))
                         .textSelection(.enabled)
                 }
+            }
+            if entry.enabled, let reference = PolicyKey(secret: AnySecret(key)) {
+                KeyAuthorizationLink(runtime: runtime, key: reference)
             }
             Section(.keyNotes) {
                 HStack(alignment: .firstTextBaseline) {

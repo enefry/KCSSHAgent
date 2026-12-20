@@ -1,6 +1,11 @@
 import Foundation
 import LocalAuthentication
 
+/// A provider may throw this only before invoking its signing primitive.
+package struct SigningAccessExpired: Error {
+    package init() {}
+}
+
 /// Protocol describing an authentication context. This is an authorization that can be reused for multiple access to a secret that requires authentication for a specific period of time.
 public protocol AuthenticationContextProtocol: Sendable, Identifiable {
     var secret: AnySecret { get }

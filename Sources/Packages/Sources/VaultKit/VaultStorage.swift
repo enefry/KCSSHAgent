@@ -6,7 +6,13 @@ import SecretKit
 
 enum Collection: String, CaseIterable, Sendable {
     case header, key, deletion, anchor, device, index, pending
-    var sync: Bool { self == .header || self == .key || self == .deletion }
+    case groupSigningMetadata, groupSnapshot, groupTrust, groupDraft
+    var sync: Bool {
+        switch self {
+        case .header, .key, .deletion, .groupSigningMetadata, .groupSnapshot: true
+        case .anchor, .device, .index, .pending, .groupTrust, .groupDraft: false
+        }
+    }
 }
 
 protocol VaultStorage: Sendable {

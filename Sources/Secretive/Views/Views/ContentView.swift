@@ -1,5 +1,6 @@
 import SwiftUI
 import VaultKit
+import SecretKit
 import SecretAgentKit
 import CertificateKit
 
@@ -22,7 +23,7 @@ enum WorkspacePage: Hashable {
 @Observable @MainActor
 final class WorkspaceNavigation {
     enum Editor {
-        case vault(VaultAction), rule(AuthorizationRule), hardware(HardwareEditor)
+        case vault(VaultAction), rule(PolicyDraft), hardware(HardwareEditor), group(GroupEdit)
     }
 
     var page = WorkspacePage.library {
@@ -36,6 +37,15 @@ final class WorkspaceNavigation {
     var choosingBackup = false
     var hardwareSelection: HardwareSelection?
     var search = ""
+    var authorizationTab = AuthorizationTab.application
+    var authorizationKey: PolicyKey?
+    var authorizationApp: SigningIdentity?
+
+    func showAuthorizations(_ key: PolicyKey) {
+        authorizationKey = key
+        authorizationTab = .key
+        page = .authorization
+    }
 
     func abandonEdit() {
         editID = UUID()
@@ -48,6 +58,9 @@ final class WorkspaceNavigation {
     func reset() {
         abandonEdit()
         hardwareSelection = nil
+        authorizationKey = nil
+        authorizationApp = nil
+        authorizationTab = .application
         page = .library
     }
 
@@ -55,6 +68,8 @@ final class WorkspaceNavigation {
         // A successful change can invalidate the vault before perform() returns.
         // Remove the sensitive form now, but allow that operation to report its result.
         if case .vault = editor { editor = nil }
+        if case .group = editor { abandonEdit() }
+        if case .rule = editor { abandonEdit() }
         choosingBackup = false
     }
 
@@ -147,7 +162,7 @@ struct WorkspaceSidebar: View {
                 Section(.sidebarManage) {
                     item(.hardware, "cpu")
                     item(.authorization, "checkmark.shield")
-                        .badge(runtime.handler.grants.count)
+                        .badge(runtime.handler.pendingGroupReviews)
                     item(.activity, "clock.arrow.circlepath")
                     item(.integrations, "terminal")
                     item(.settings, "slider.horizontal.3")

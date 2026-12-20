@@ -23,7 +23,7 @@ public struct VaultSnapshot: Sendable {
 
 /// Serializes read/verify/write on this Mac. iCloud propagation is asynchronous, never a distributed transaction.
 actor VaultRepository {
-    private let storage: any VaultStorage
+    let storage: any VaultStorage
     init(storage: any VaultStorage = SystemVaultStorage()) { self.storage = storage }
 
     private func assertCurrent(_ e: Envelope, allowGap: Bool = false) throws {
@@ -74,7 +74,7 @@ actor VaultRepository {
         return h
     }
 
-    private func current(_ expected: Data? = nil) throws -> VaultHeader {
+    func current(_ expected: Data? = nil) throws -> VaultHeader {
         guard let header = try header() else { throw VaultError.missing }
         if let expected, header.envelope.bytes.digest != expected { throw VaultError.conflict }
         return header
@@ -131,7 +131,10 @@ actor VaultRepository {
         guard try h.unlock(password) == master else { throw VaultError.invalid }
         try Task.checkCancellation()
         guard try storage.list(.header).isEmpty else { throw VaultError.duplicate }
+        let metadata = try GroupTrust.create(h.envelope, master: master)
+        try storage.put(.groupSigningMetadata, h.envelope.vault.hexID, metadata, replacing: nil)
         try save(h.envelope)
+        try pinGroups(h.envelope, master: master)
         return h.envelope.bytes.digest
     }
 
@@ -149,6 +152,8 @@ actor VaultRepository {
         _ = try current(expected)
         try h.verify(master)
         try remember(h.envelope, allowGap: true)
+        // Missing or delayed group metadata must not disable unrelated SSH keys.
+        refreshGroupTrust(h.envelope, master: master)
         return master
     }
 
@@ -173,9 +178,10 @@ actor VaultRepository {
         guard try next.unlock(new) == master else { throw VaultError.invalid }
         try Task.checkCancellation()
         try save(next.envelope, replacing: h.envelope)
+        refreshGroupTrust(next.envelope, master: master)
     }
 
-    private func record(_ secret: VaultSecret, expected: Data, allowGap: Bool = false) throws -> SSHKeyRecord {
+    func record(_ secret: VaultSecret, expected: Data, allowGap: Bool = false) throws -> SSHKeyRecord {
         let h = try current(expected).envelope
         guard try storage.read(.deletion, secret.id) == nil,
               let raw = try storage.read(.key, secret.id), raw.digest == secret.revisionDigest else { throw VaultError.revoked }

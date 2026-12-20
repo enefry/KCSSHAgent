@@ -31,17 +31,24 @@ final class PolicyMemory: PolicyStorage {
     var anchor: Data?
     var files = [UUID: Data]()
     var failCommit = false
-    func read() -> Data? { anchor }
+    var loseAcknowledgement = false
+    var locked = false
+    var damageStaging = false
+    func read() throws -> Data? {
+        guard !locked else { throw PolicyFailure.locked }
+        return anchor
+    }
     func commit(_ data: Data, replacing: Data?) throws {
         guard !failCommit, anchor == replacing else { throw PolicyFailure.stale }
         anchor = data
+        if loseAcknowledgement { throw PolicyFailure.unavailable }
     }
     func load(_ id: UUID) throws -> Data {
         guard let file = files[id] else { throw PolicyFailure.unavailable }
         return file
     }
-    func stage(_ data: Data, id: UUID) { files[id] = data }
-    func discard(_ id: UUID) {}
+    func stage(_ data: Data, id: UUID) { files[id] = damageStaging ? Data(data.dropLast()) : data }
+    func discard(_ id: UUID) { files[id] = nil }
 }
 
 #endif

@@ -16,6 +16,11 @@ struct AuthenticationReference: @unchecked Sendable { let value: LAContext }
     public private(set) var snapshot = VaultSnapshot.empty
     public private(set) var lastError: String?
     public private(set) var secrets: [VaultSecret] = []
+    // Names are cached by the verified revision, never by display text or UUID alone.
+    public private(set) var groupNames: [GroupRevision: String] = [:]
+    public var onGroupSync: ((GroupSync) -> Bool)?
+    public private(set) var groupSyncError: String?
+    public var onKeysRevoked: (([VaultSecret]) -> Void)?
     public var onInvalidated: (() -> Void)?
     public var requestPassword: ((String) async throws -> String)?
     private let repository: VaultRepository
@@ -26,10 +31,12 @@ struct AuthenticationReference: @unchecked Sendable { let value: LAContext }
     private var refreshID = UUID()
 
     private final class SigningAccess {
+        let id: String
         let digest: Data
         let field: SymmetricKey
-        init(digest: Data, field: SymmetricKey) {
-            self.digest = digest
+        init(secret: VaultSecret, field: SymmetricKey) {
+            id = secret.id
+            digest = secret.revisionDigest
             self.field = field
         }
     }
@@ -43,6 +50,7 @@ struct AuthenticationReference: @unchecked Sendable { let value: LAContext }
         operation?.cancel()
         pendingManagement?.invalidate()
         pendingManagement = nil
+        groupNames.removeAll()
         signingAccess.removeAllObjects()
     }
 
@@ -50,9 +58,37 @@ struct AuthenticationReference: @unchecked Sendable { let value: LAContext }
         signingAccess.removeObject(forKey: context)
     }
 
+    private func revoke(_ removed: [VaultSecret]) {
+        guard !removed.isEmpty else { return }
+        let ids = Set(removed.map(\.id))
+        for case let context as LAContext in signingAccess.keyEnumerator().allObjects {
+            if let access = signingAccess.object(forKey: context), ids.contains(access.id) {
+                signingAccess.removeObject(forKey: context)
+                context.invalidate()
+            }
+        }
+        if let onKeysRevoked { onKeysRevoked(removed) }
+        else { onInvalidated?() }
+    }
+
+    private func withdraw(_ secret: VaultSecret) {
+        secrets.removeAll { $0.id == secret.id }
+        revoke([secret])
+        NotificationCenter.default.post(name: .secretStoreReloaded, object: self)
+    }
+
     private func requireHeader() throws -> Data {
         guard lastError == nil, let digest = snapshot.headerDigest else { throw VaultError.missing }
         return digest
+    }
+
+    private var completedRefresh: UUID?
+
+    public func refreshForResume() async -> Bool {
+        guard operation == nil else { return false }
+        let previous = completedRefresh
+        await reloadSecrets()
+        return lastError == nil && completedRefresh != previous && completedRefresh == refreshID
     }
 
     public func reloadSecrets() async {
@@ -68,6 +104,22 @@ struct AuthenticationReference: @unchecked Sendable { let value: LAContext }
         do {
             let next = try await repository.snapshot()
             guard refreshID == request else { return }
+            if let digest = next.headerDigest, onGroupSync != nil {
+                let generation = version
+                do {
+                    let changes = try await repository.groups(expected: digest)
+                    guard request == refreshID, version == generation else { return }
+                    if onGroupSync?(changes) == true {
+                        try await repository.acknowledgeGroups(changes)
+                        guard request == refreshID, version == generation else { return }
+                    }
+                    groupSyncError = nil
+                } catch {
+                    guard request == refreshID, version == generation else { return }
+                    groupSyncError = error.localizedDescription
+                }
+            }
+            completedRefresh = request
             snapshot = next
             lastError = nil
             secrets = next.entries.filter(\.enabled).map(\.secret)
@@ -76,9 +128,11 @@ struct AuthenticationReference: @unchecked Sendable { let value: LAContext }
             lastError = error.localizedDescription
             secrets = []
         }
-        if original.headerDigest != snapshot.headerDigest || old != secrets || original.mode != snapshot.mode {
+        if original.headerDigest != snapshot.headerDigest || original.mode != snapshot.mode || lastError != nil {
             lock()
             onInvalidated?()
+        } else {
+            revoke(old.filter { !secrets.contains($0) })
         }
         // During a failed read the Agent exposes no identities, but leaves files
         // intact. Reconcile files on recovery even when the result is still empty.
@@ -106,6 +160,10 @@ struct AuthenticationReference: @unchecked Sendable { let value: LAContext }
         case reveal(VaultSecret)
         case delete(VaultSecret)
         case retryDeletions
+        case revealGroups([GroupRevision])
+        case resolveGroup(GroupRevision, GroupRevision, name: String?, members: [VaultSecret], preserving: Set<PolicyKey> = [])
+        case saveGroup(name: String?, members: [VaultSecret], replacing: GroupRevision?, preserving: Set<PolicyKey> = [])
+        case mergeGroup(base: GroupRevision, local: GroupRevision, remote: GroupRevision)
     }
 
     private func authenticate(_ context: LAContext, reason: String, biometric: Bool = false) async throws {
@@ -121,7 +179,11 @@ struct AuthenticationReference: @unchecked Sendable { let value: LAContext }
         enrollmentWarning = nil
         let revoking: Bool
         switch command {
-        case .disable, .forget:
+        case .disable(let secret):
+            guard rememberOnSuccess == nil else { throw VaultError.invalid }
+            revoking = true
+            withdraw(secret)
+        case .forget:
             guard rememberOnSuccess == nil else { throw VaultError.invalid }
             revoking = true
             lock()
@@ -215,7 +277,7 @@ struct AuthenticationReference: @unchecked Sendable { let value: LAContext }
             case .retryDeletions: reason = String(localized: .vaultReasonCleanup)
             case .delete: reason = String(localized: .vaultReasonDelete)
             case .enable: reason = String(localized: .vaultReasonEnable)
-            case .edit: reason = String(localized: .vaultReasonEdit)
+            case .edit, .saveGroup, .mergeGroup, .resolveGroup, .revealGroups: reason = String(localized: .vaultReasonEdit)
             default: reason = String(localized: .vaultReasonCreate)
             }
             let passwordConfirms: Bool = switch command {
@@ -249,7 +311,30 @@ struct AuthenticationReference: @unchecked Sendable { let value: LAContext }
                 try await repository.restore(backup, master: master, expected: expected,
                                              password: passphrase, confirmedFingerprint: fingerprint)
             case .delete(let secret):
+                withdraw(secret)
                 try await repository.delete(secret, master: master, expected: expected)
+            case .saveGroup(let name, let members, let prior, let preserving):
+                let saved = try await repository.saveGroup(name: name, members: members, replacing: prior,
+                                                           preserving: preserving, expected: expected, master: master)
+                try check()
+                groupNames = groupNames.filter { $0.key.id != saved.id }
+                groupNames[saved] = name
+            case .resolveGroup(let first, let second, let name, let members, let preserving):
+                let saved = try await repository.resolveGroup(first, second, name: name, members: members,
+                                                               preserving: preserving, expected: expected, master: master)
+                try check()
+                groupNames = groupNames.filter { $0.key.id != saved.id }
+                groupNames[saved] = name
+            case .revealGroups(let groups):
+                var names: [GroupRevision: String] = [:]
+                for group in groups where !group.deleted {
+                    names[group] = try await repository.groupName(group, expected: expected, master: master)
+                    try check()
+                }
+                groupNames = names
+            case .mergeGroup(let base, let local, let remote):
+                _ = try await repository.mergeGroup(base: base, local: local, remote: remote,
+                                                    expected: expected, master: master)
             case .retryDeletions:
                 try await repository.retryDeletions(master: master, expected: expected)
             default: throw VaultError.invalid
@@ -263,11 +348,13 @@ struct AuthenticationReference: @unchecked Sendable { let value: LAContext }
         let expected = try requireHeader()
         guard snapshot.mode == .password, let requestPassword else { throw VaultError.locked }
         let password = try await requestPassword(reason)
+        try Task.checkCancellation()
+        guard generation == version, secrets.contains(secret) else { throw VaultError.revoked }
         let master = try await repository.unlock(expected: expected, password: password, context: AuthenticationReference(value: context))
         let field = try await repository.signingField(secret, master: master, expected: expected)
         try Task.checkCancellation()
-        guard generation == version else { throw VaultError.revoked }
-        signingAccess.setObject(SigningAccess(digest: secret.revisionDigest, field: field), forKey: context)
+        guard generation == version, secrets.contains(secret) else { throw VaultError.revoked }
+        signingAccess.setObject(SigningAccess(secret: secret, field: field), forKey: context)
         return true
     }
 
@@ -286,14 +373,18 @@ struct AuthenticationReference: @unchecked Sendable { let value: LAContext }
         if let access = signingAccess.object(forKey: context), access.digest == secret.revisionDigest {
             field = access.field
         } else {
-            guard snapshot.mode != .password else { throw VaultError.locked }
-            let master = try await repository.unlock(expected: expected, password: nil, context: AuthenticationReference(value: context))
-            field = try await repository.signingField(secret, master: master, expected: expected)
+            guard snapshot.mode != .password else { throw SigningAccessExpired() }
+            do {
+                let master = try await repository.unlock(expected: expected, password: nil, context: reference)
+                field = try await repository.signingField(secret, master: master, expected: expected)
+            } catch let error as LAError where error.code == .invalidContext {
+                throw SigningAccessExpired()
+            }
         }
         try Task.checkCancellation()
-        guard version == generation else { throw VaultError.revoked }
+        guard version == generation, secrets.contains(secret) else { throw VaultError.revoked }
         let result = try await repository.sign(data, secret: secret, field: field, expected: expected)
-        guard version == generation else { throw VaultError.revoked }
+        guard version == generation, secrets.contains(secret) else { throw VaultError.revoked }
         return result
     }
 }

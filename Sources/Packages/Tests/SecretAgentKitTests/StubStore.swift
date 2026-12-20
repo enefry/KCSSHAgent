@@ -14,8 +14,15 @@ extension Stub {
         public let name = "Stub"
         public var secrets: [Secret] = []
         public var shouldThrow = false
+        var expiredBeforeSign = 0
+        private(set) var attempts = 0
 
         public func sign(data: Data, with secret: Secret, for provenance: SigningRequestProvenance, target: SigningRequestTarget?, context: LAContext?) throws -> Data {
+            attempts += 1
+            if expiredBeforeSign > 0 {
+                expiredBeforeSign -= 1
+                throw SigningAccessExpired()
+            }
             guard !shouldThrow else {
                 throw NSError(domain: "test", code: 0, userInfo: nil)
             }

@@ -19,6 +19,17 @@ func assertParserHost() {
     }(), "Potentially unsafe parsing code should run in an XPC service")
 }
 
+// Presets must use the same printable, non-space ASCII fields as wire requests.
+extension SSHAgent {
+    package static func validUsername(_ value: String) -> Bool {
+        !value.isEmpty && value.utf8.count <= 256 && value.utf8.allSatisfy { (33...126).contains($0) }
+    }
+
+    package static func validNamespace(_ value: String) -> Bool {
+        !value.isEmpty && value.utf8.count <= 128 && value.utf8.allSatisfy { (33...126).contains($0) }
+    }
+}
+
 public protocol SSHAgentInputParserProtocol {
 
     func parse(data: Data) async throws -> SSHAgent.Request
@@ -112,8 +123,7 @@ extension SSHAgentInputParser {
         guard try payloadReader.readNextChunk().isEmpty else { throw .incorrectFormat }
         let hashAlgorithm = try payloadReader.readNextChunkAsString()
         let hash = try payloadReader.readNextChunk()
-        guard payloadReader.done, !namespace.isEmpty, namespace.utf8.count <= 128,
-              namespace.utf8.allSatisfy({ $0 >= 33 && $0 <= 126 }),
+        guard payloadReader.done, SSHAgent.validNamespace(namespace),
               (hashAlgorithm == "sha256" && hash.count == 32) || (hashAlgorithm == "sha512" && hash.count == 64)
         else { throw .incorrectFormat }
         return .init(
@@ -129,7 +139,7 @@ extension SSHAgentInputParser {
         guard !sessionID.isEmpty, try payloadReader.readNextBytes(as: UInt8.self) == Constants.userAuthMagic
         else { throw .incorrectFormat }
         let username = try payloadReader.readNextChunkAsString()
-        guard !username.isEmpty, username.utf8.count <= 256, username.utf8.allSatisfy({ $0 >= 33 && $0 <= 126 }),
+        guard SSHAgent.validUsername(username),
               try payloadReader.readNextChunkAsString() == "ssh-connection" else { throw .incorrectFormat }
         let method = try payloadReader.readNextChunkAsString()
         guard method == "publickey" || method == "publickey-hostbound-v00@openssh.com",

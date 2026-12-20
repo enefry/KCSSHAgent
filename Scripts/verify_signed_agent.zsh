@@ -86,7 +86,7 @@ if [[ "${KCSSH_TEST_TOUCH_ID:-}" == 1 ]]; then
     expected_denied=1
 fi
 "$binary" --signed-checks "$hostkey" "${KCSSH_TEST_STORAGE:-keychain}" | while IFS=$'\t' read -r event sock key fingerprint fixture; do
-    if [[ "$event" == VIEW && ( "$sock" == [0-9] || "$sock" == 1[0-2] ) ]]; then
+    if [[ "$event" == VIEW && ( "$sock" == [0-9] || "$sock" == 1[0-9] || "$sock" == 2[0-2] ) ]]; then
         /bin/mkdir -p "$root/.noindex/artifacts/mac-ui"
         print -rn -- "$key" | /usr/bin/base64 -D > "$root/.noindex/artifacts/mac-ui/view-$sock.png"
     elif [[ "$event" == BURST ]]; then

@@ -8,59 +8,29 @@ import SharedXPCServices
 
 struct VaultWindow: View {
     let runtime: Runtime
-    @Environment(\.dismissWindow) private var dismiss
     private var navigation: WorkspaceNavigation { runtime.navigation }
     private var vault: VaultStore { runtime.vault }
 
     var body: some View {
-        Group {
-            if !runtime.managementVisible && runtime.reviewing {
-                // A background request should not expose the library or require
-                // opening a second window just to enter a password.
-                review
-                    .frame(minWidth: 500, idealWidth: 600, maxWidth: .infinity,
-                           minHeight: 260, idealHeight: 390, maxHeight: .infinity)
-                    .navigationTitle(String(localized: .workspaceRequests))
-            } else {
-                workspace
-            }
-        }
-        .onChange(of: runtime.reviewing) { _, reviewing in
-            guard !reviewing else { return }
-            runtime.finishReview()
-            if !runtime.managementVisible { dismiss(id: "vault") }
-        }
-    }
-
-    private var workspace: some View {
         @Bindable var navigation = navigation
         return NavigationSplitView {
             WorkspaceSidebar(runtime: runtime, navigation: navigation)
                 .disabled(!runtime.canNavigate)
                 .privacySensitive()
         } detail: {
-            ZStack {
-                // Preserve an in-progress editor while handling a signing request.
-                // The inactive controls cannot receive clicks, shortcuts or VoiceOver focus.
-                VStack(spacing: 0) {
-                    if navigation.editor == nil { notices }
-                    // Center compact pages in the space between the notices and status.
-                    detail
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    if let message = vault.enrollmentWarning ?? navigation.status {
-                        Text(message).font(.callout).foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 24).padding(.bottom, 10)
-                    }
+            VStack(spacing: 0) {
+                if navigation.editor == nil { notices }
+                // Center compact pages in the space between the notices and status.
+                detail
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                if let message = vault.enrollmentWarning ?? navigation.status {
+                    Text(message).font(.callout).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 24).padding(.bottom, 10)
                 }
-                .opacity(runtime.reviewing ? 0 : 1)
-                .disabled(runtime.reviewing)
-                .allowsHitTesting(!runtime.reviewing)
-                .accessibilityHidden(runtime.reviewing)
-                if runtime.reviewing { review }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .navigationTitle(runtime.reviewing ? String(localized: .workspaceRequests) : navigation.page.title)
+            .navigationTitle(navigation.page.title)
             .toolbar { toolbar }
         }
         .navigationSplitViewStyle(.balanced)
@@ -81,14 +51,6 @@ struct VaultWindow: View {
             guard runtime.canNavigate, let url = items.first, url.pathExtension == "pub" else { return false }
             Task { await importCertificate(url) }
             return true
-        }
-    }
-
-    @ViewBuilder private var review: some View {
-        if runtime.prompt.reason != nil {
-            PasswordPanel(prompt: runtime.prompt).id(runtime.prompt.id)
-        } else {
-            PendingRequestsView(authenticationHandler: runtime.handler)
         }
     }
 
@@ -149,10 +111,14 @@ struct VaultWindow: View {
             }
             .id(ticket)
         case .rule(let rule):
-            RuleEditor(handler: runtime.handler, rule: rule) {
+            ManagedRuleEditor(runtime: runtime, draft: rule) {
                 if ticket == navigation.editID { navigation.editor = nil }
             }
             .id(ticket)
+        case .group(let change):
+            GroupEditor(runtime: runtime, edit: change) {
+                if ticket == navigation.editID { navigation.editor = nil }
+            }.id(ticket)
         case .hardware(let editor):
             HardwareEditorView(editor: editor, runtime: runtime).id(ticket)
         case nil:

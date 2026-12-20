@@ -58,13 +58,24 @@ public struct AuthorizationScope: Codable, Hashable, Sendable {
         }
     }
 
+    init(application: SigningIdentity, key: PolicyKey, target: PolicyTarget) {
+        identity = [application.authority + ":" + application.identifier]
+        executableChain = []
+        keyID = key.id.storageKey
+        fingerprint = key.fingerprint
+        restriction = nil
+        switch target {
+        case .login(let user, let host): operation = "SSH \(user) @ \(host)"
+        case .signature(let namespace): operation = "SSHSIG · " + namespace
+        }
+    }
+
     public init(_ request: SignatureRequest) {
         let chain = request.provenance.chain
         identity = chain.map { $0.validSignature ? ($0.signingIdentity ?? "") : "" }
         executableChain = chain.map(\.path)
-        let id = request.secret.id.base
-        let stable = (id as? Data)?.base64EncodedString() ?? String(describing: id)
-        keyID = String(reflecting: type(of: request.secret.base)) + "/" + stable
+        keyID = (request.secret.base as? any AuthorizationKeyProviding)?.authorizationKeyID.storageKey
+            ?? String(describing: request.secret.id.base)
         fingerprint = OpenSSHPublicKeyWriter().openSSHSHA256Fingerprint(secret: request.secret)
         let tool: String
         let limitation: SigningRequestTarget.Limitation?
@@ -96,8 +107,31 @@ public enum NoticeMode: String, Codable, CaseIterable, Sendable {
     case every, first, summary, silent
 }
 
-public struct AuthorizationRule: Codable, Hashable, Identifiable, Sendable {
-    public var id: AuthorizationScope { scope }
+public struct AuthorizationRule: Hashable, Identifiable, Sendable {
+    private let selection: PolicyScope?
+    private let application: SigningIdentity?
+    public var id: AuthorizationScope {
+        guard let application, case .exact(let key, let target) = selection else { return scope }
+        return AuthorizationScope(application: application, key: key, target: target)
+    }
+    public var applicationRule: ApplicationRule? {
+        guard let application, let selection, let decision = PolicyDecision(rawValue: denied ? -1 : minutes),
+              Self.durations.contains(minutes) else { return nil }
+        return ApplicationRule(application: application, scope: selection, decision: decision, notices: notices,
+                               labels: .init(app: app, key: key))
+    }
+
+    init?(displaying rule: ApplicationRule) {
+        guard case .exact(let reference, let target) = rule.scope else { return nil }
+        application = rule.application
+        selection = rule.scope
+        app = rule.labels?.app ?? rule.application.identifier
+        key = rule.labels?.key ?? reference.id.storageKey
+        scope = AuthorizationScope(application: rule.application, key: reference, target: target)
+        minutes = max(0, rule.decision.rawValue)
+        denied = rule.decision == .deny
+        notices = rule.notices
+    }
     public let scope: AuthorizationScope
     public let app: String
     public let key: String
@@ -107,6 +141,13 @@ public struct AuthorizationRule: Codable, Hashable, Identifiable, Sendable {
     public static let durations = [0, 1, 5, 15, 30, 60]
 
     public init(_ request: SignatureRequest) {
+        self.init(request, item: PolicyRequest(request))
+    }
+
+    init(_ request: SignatureRequest, item: PolicyRequest) {
+        application = item.application
+        if let key = item.key, let target = item.target { selection = .exact(key, target) }
+        else { selection = nil }
         scope = AuthorizationScope(request)
         app = request.provenance.origin.displayName
         key = request.secret.name
@@ -115,11 +156,7 @@ public struct AuthorizationRule: Codable, Hashable, Identifiable, Sendable {
         notices = .summary
     }
 
-    var valid: Bool {
-        scope.reusable && !scope.identity.isEmpty && !scope.identity.contains("") &&
-            scope.identity.count == scope.executableChain.count && !scope.executableChain.contains("") &&
-            !scope.keyID.isEmpty && scope.fingerprint.hasPrefix("SHA256:") && Self.durations.contains(minutes)
-    }
+    public var canSave: Bool { scope.reusable && applicationRule != nil }
 }
 
 enum PolicyFailure: LocalizedError {
@@ -154,7 +191,7 @@ struct PolicyFiles: PolicyStorage {
 
     init() {
         directory = URL.homeDirectory.appending(path: "Library/Application Support/KCSSHAgent/Rules")
-        service = KCSSHIdentifier.base + ".policy.v1"
+        service = KCSSHIdentifier.base + ".policy.v2"
     }
 
     #if DEBUG
@@ -246,40 +283,56 @@ struct AuthorizationStore {
     }
     let storage: any PolicyStorage
 
-    func load() throws -> (Data, [AuthorizationRule]) {
+    func load() throws -> (Data, PolicySnapshot) {
         guard let data = try storage.read() else { throw PolicyFailure.missing }
         let anchor = try JSONDecoder().decode(Anchor.self, from: data)
-        guard anchor.version == 1 else { throw PolicyFailure.version }
+        guard anchor.version == 2 else { throw PolicyFailure.version }
         guard anchor.revision > 0, let bytes = try? storage.load(anchor.file) else { throw PolicyFailure.invalid }
         guard anchor.key.count == 32, Data(SHA256.hash(data: bytes)) == anchor.digest else { throw PolicyFailure.invalid }
         let plain = try AES.GCM.open(.init(combined: bytes), using: SymmetricKey(data: anchor.key), authenticating: anchor.aad)
-        let rules = try JSONDecoder().decode([AuthorizationRule].self, from: plain)
-        guard rules.allSatisfy(\.valid), Set(rules.map(\.scope)).count == rules.count else { throw PolicyFailure.invalid }
-        return (data, rules)
+        let snapshot = try JSONDecoder().decode(PolicySnapshot.self, from: plain)
+        try snapshot.validate()
+        return (data, snapshot)
     }
 
-    func save(_ rules: [AuthorizationRule], replacing data: Data?, reset: Bool = false) throws -> Data {
-        guard rules.allSatisfy(\.valid), Set(rules.map(\.scope)).count == rules.count else { throw PolicyFailure.invalid }
+    func save(_ snapshot: PolicySnapshot, replacing data: Data?, reset: Bool = false) throws -> Data {
+        try snapshot.validate()
+        guard try storage.read() == data else { throw PolicyFailure.stale }
+        if data != nil && !reset { guard try load().0 == data else { throw PolicyFailure.stale } }
         let prior = reset ? nil : try data.map { try JSONDecoder().decode(Anchor.self, from: $0) }
         guard (prior?.revision ?? 0) < UInt64.max else { throw PolicyFailure.invalid }
         let file = UUID()
         let secret = SymmetricKey(size: .bits256)
         let bytes = unsafe secret.withUnsafeBytes { unsafe Data($0) }
-        let next = Anchor(version: 1, installation: prior?.installation ?? UUID(), revision: (prior?.revision ?? 0) + 1,
+        let next = Anchor(version: 2, installation: prior?.installation ?? UUID(), revision: (prior?.revision ?? 0) + 1,
                           file: file, key: bytes, digest: Data())
-        let plain = try JSONEncoder().encode(rules)
+        let plain = try JSONEncoder().encode(snapshot)
         guard let cipher = try AES.GCM.seal(plain, using: secret, authenticating: next.aad).combined else {
             throw PolicyFailure.invalid
         }
+        guard cipher.count < 1_048_576 else { throw PolicyFailure.invalid }
+        // Before attempting the anchor update this file cannot be active.
+        // An ambiguous commit failure, however, may already have made it live.
+        var attemptedCommit = false
+        defer { if !attemptedCommit { storage.discard(file) } }
         try storage.stage(cipher, id: file)
         let staged = try storage.load(file)
         guard try AES.GCM.open(.init(combined: staged), using: secret, authenticating: next.aad) == plain else {
             throw PolicyFailure.invalid
         }
-        let final = Anchor(version: 1, installation: next.installation, revision: next.revision, file: file,
+        let final = Anchor(version: 2, installation: next.installation, revision: next.revision, file: file,
                            key: bytes, digest: Data(SHA256.hash(data: staged)))
         let encoded = try JSONEncoder().encode(final)
-        try storage.commit(encoded, replacing: data)
+        attemptedCommit = true
+        do { try storage.commit(encoded, replacing: data) }
+        catch {
+            // The write may have completed before its acknowledgement failed.
+            // Only the exact new anchor and authenticated file prove success.
+            guard let observed = try? load(), observed.0 == encoded, observed.1 == snapshot else {
+                if (try? storage.read()) == data, data != nil { storage.discard(file) }
+                throw error
+            }
+        }
         if let prior { storage.discard(prior.file) }
         return encoded
     }

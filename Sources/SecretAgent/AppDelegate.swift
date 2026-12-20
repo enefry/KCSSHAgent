@@ -2,7 +2,6 @@ import Cocoa
 import OSLog
 import SecretKit
 import SecureEnclaveSecretKit
-import SmartCardSecretKit
 import SecretAgentKit
 import Brief
 import Observation
@@ -30,7 +29,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let migrator = SecureEnclave.CryptoKitMigrator()
         try? migrator.migrate(to: cryptoKit)
         list.add(store: cryptoKit)
-        list.add(store: SmartCard.Store())
         let certsMigrator = CertificateMigrator(homeDirectory: URL.homeDirectory, certificateStore: EnvironmentValues._certificateStore)
         try? certsMigrator.migrate()
         return list

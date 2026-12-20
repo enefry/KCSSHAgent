@@ -9,7 +9,8 @@ public enum VaultAlgorithm: UInt8, Sendable, CaseIterable {
     var type: KeyType { self == .p384 ? .ecdsa384 : .ed25519 }
 }
 
-public struct VaultSecret: Secret {
+public struct VaultSecret: Secret, AuthorizationKeyProviding {
+    package var authorizationKeyID: AuthorizationKeyID { .vault(id) }
     public let id: String
     public let name: String
     public let publicKey: Data

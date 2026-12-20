@@ -15,6 +15,9 @@ import Testing
         #expect(erased.name == secret.name)
         #expect(erased.keyType == secret.keyType)
         #expect(erased.publicKey == secret.publicKey)
+        #expect(!(erased.base is any AuthorizationKeyProviding))
+        let enclave = SecureEnclave.Secret(id: "account", name: "Name", publicKey: data, attributes: secret.attributes)
+        #expect((AnySecret(enclave).base as? any AuthorizationKeyProviding)?.authorizationKeyID == .secureEnclave("account"))
     }
 
 }

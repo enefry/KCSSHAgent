@@ -31,26 +31,29 @@ import SSHProtocolKit
         let memory = PolicyMemory()
         let store = AuthorizationStore(storage: memory)
         #expect(throws: PolicyFailure.self) { try store.load() }
-        let initial = try store.save([], replacing: nil)
-        let rule = timed(request())
-        memory.failCommit = true
-        #expect(throws: PolicyFailure.self) { try store.save([rule], replacing: initial) }
-        #expect(try store.load().1.isEmpty)
-        memory.failCommit = false
-        let updated = try store.save([rule], replacing: initial)
-        #expect(try store.load().1 == [rule])
+        let initial = try store.save(PolicySnapshot(), replacing: nil)
+        let rule = ApplicationRule(application: try #require(SigningIdentity("team:TestApp")),
+                                   scope: .all(.login), decision: .fifteenMinutes, notices: .first)
         let old = try JSONDecoder().decode(AuthorizationStore.Anchor.self, from: initial)
+        let savedCipher = try memory.load(old.file)
+        memory.failCommit = true
+        #expect(throws: PolicyFailure.self) { try store.save(PolicySnapshot(rules: [rule]), replacing: initial) }
+        #expect(try store.load().1.rules.isEmpty)
+        memory.failCommit = false
+        let updated = try store.save(PolicySnapshot(rules: [rule]), replacing: initial)
+        #expect(try store.load().1.rules == [rule])
+        #expect(memory.files[old.file] == nil)
         let current = try JSONDecoder().decode(AuthorizationStore.Anchor.self, from: updated)
         let cipher = try memory.load(current.file)
-        #expect(cipher.range(of: Data(rule.app.utf8)) == nil)
-        #expect(cipher.range(of: Data(rule.scope.operation.utf8)) == nil)
-        memory.files[current.file] = memory.files[old.file]
+        #expect(cipher.range(of: Data(rule.application.identifier.utf8)) == nil)
+        #expect(cipher.range(of: Data("login".utf8)) == nil)
+        memory.files[current.file] = savedCipher
         #expect(throws: PolicyFailure.self) { try store.load() }
         memory.files[current.file] = cipher.dropLast()
         #expect(throws: PolicyFailure.self) { try store.load() }
         memory.files[current.file] = nil
         #expect(throws: PolicyFailure.self) { try store.load() }
-        #expect(throws: PolicyFailure.self) { try store.save([rule, rule], replacing: updated) }
+        #expect(throws: PolicyFailure.self) { try store.save(PolicySnapshot(rules: [rule, rule]), replacing: updated) }
     }
 
     @Test func identityAndDestination() {
