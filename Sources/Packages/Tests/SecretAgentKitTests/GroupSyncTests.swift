@@ -632,6 +632,47 @@ extension GroupSyncTests {
 }
 
 extension GroupSyncTests {
+    @MainActor @Test func openApprovalRefreshesWhenGroupForkChangesWithoutMembershipChange() async throws {
+        struct Fixture: ApprovalFixture {}
+        let fixture = Fixture()
+        let device = try await Device()
+        let base = try await device.publish([])
+        let (_, peer) = try await device.peer()
+        let left = try await device.publish([], base, name: "Left")
+        let right = try await peer.writeGroup(base.id, name: "Right", members: [], replacing: base,
+                                              expected: device.header, master: device.master)
+        var state = PolicySnapshot()
+        try state.receive(await device.repo.groups(expected: device.header))
+        let request = fixture.request()
+        try state.setHardware([try #require(PolicyRequest(request).key)], in: base.id)
+        let h = try fixture.handler(state)
+        h.interactive = true
+        let caller = Task { try await fixture.deliver(h, request) }
+        defer { h.approvals.rejectAll() }
+        try await fixture.wait { !h.approvals.panels.isEmpty }
+        let initial = try #require(h.approvals.panels.first)
+        #expect(initial.groups == [base.id])
+        let account = device.vault + "." + base.id.uuidString
+        try device.storage.put(.groupSnapshot, account, right.signedBytes, replacing: left.signedBytes)
+        let fork = try await device.repo.groups(expected: device.header)
+        #expect(h.receiveGroups(fork))
+        #expect(h.snapshot.checkpoints[base.id]?.fork == right)
+        try await fixture.wait { !h.approvals.panels.isEmpty }
+        let conflicted = try #require(h.approvals.panels.first)
+        try #require(conflicted.groups.isEmpty && conflicted.id != initial.id)
+        #expect(!h.approvals.approve(initial, minutes: 5, remember: .group(base.id), edited: true))
+        _ = try await device.repo.resolveGroup(left, right, name: "Resolved", members: [],
+                                                expected: device.header, master: device.master)
+        let merged = try await device.repo.groups(expected: device.header)
+        #expect(h.receiveGroups(merged))
+        try await fixture.wait { !h.approvals.panels.isEmpty }
+        let updated = try #require(h.approvals.panels.first)
+        #expect(updated.groups == [base.id] && updated.deadline == initial.deadline)
+        #expect(h.approvals.approve(updated, minutes: 0, remember: nil, edited: false))
+        try await caller.value
+        #expect(h.uses == 1 && h.confirmations == 1)
+    }
+
     @Test func explicitConflictResolutionRechecksBothBranches() async throws {
         let d = try await Device()
         let base = try await d.publish([])
@@ -659,6 +700,46 @@ extension GroupSyncTests {
 }
 
 extension GroupSyncTests {
+    @Test func recoveredMergeAppliesBothParentsBeforeCloudSuccessor() async throws {
+        let d = try await Device()
+        let key = d.member(1)
+        let app = try #require(SigningIdentity("TEAM:one"))
+        let base = try await d.publish([])
+        let (_, peer) = try await d.peer()
+        let left = try await d.publish([], base, name: "Left")
+        var state = PolicySnapshot()
+        try state.receive(await d.repo.groups(expected: d.header))
+        state.rules = [
+            .init(application: app, scope: .group(base.id, .login), decision: .deny),
+            .init(application: app, scope: .all(.login), decision: .fifteenMinutes)
+        ]
+        let right = try await peer.writeGroup(base.id, name: "Right", members: [key], replacing: base,
+                                              expected: d.header, master: d.master)
+        let account = d.vault + "." + base.id.uuidString
+        try d.storage.put(.groupSnapshot, account, right.signedBytes, replacing: left.signedBytes)
+        try state.receive(await d.repo.groups(expected: d.header))
+        #expect(state.checkpoints[base.id]?.fork == right)
+        let merged = try await d.repo.resolveGroup(left, right, name: "Merged", members: [],
+                                                   preserving: [key], expected: d.header, master: d.master)
+        #expect(merged.previous == right.digest && merged.merged == left.digest)
+        // Another Mac saves a successor before the merge reaches local policy.
+        let (_, nextPeer) = try await d.peer()
+        let next = try await nextPeer.writeGroup(base.id, name: "Next", members: [], replacing: merged,
+                                                 expected: d.header, master: d.master)
+        try d.storage.put(.groupSnapshot, account, next.signedBytes, replacing: merged.signedBytes)
+        let sync = try await d.repo.groups(expected: d.header)
+        try state.receive(sync)
+        #expect(state.checkpoints[base.id]?.head.digest == next.digest && state.checkpoints[base.id]?.fork == nil)
+        #expect(state.resolver.inherited(app, key, .login) == .matched(.deny))
+        let review = try #require(state.pending.first)
+        #expect(review.proposed == .matched(.fifteenMinutes))
+        try await d.repo.acknowledgeGroups(sync)
+        try state.receive(await d.repo.groups(expected: d.header))
+        #expect(state.pending == [review])
+        try state.review([review.id], allow: true)
+        #expect(state.resolver.inherited(app, key, .login) == .matched(.fifteenMinutes))
+    }
+
     @Test func reviewRecoveredTighteningPrecedesRelaxation() async throws {
         let d = try await Device()
         let key = d.member(1)
@@ -897,6 +978,38 @@ extension GroupSyncTests {
         #expect(h.approvals.approve(panel, minutes: 5, remember: nil, edited: false))
         try await task.value
         #expect(h.activeGrants.first?.approvedMinutes == 5)
+    }
+
+    @Test func reviewKeepsDepartureReasonAcrossLocalRuleEdits() async throws {
+        let device = try await Device()
+        let key = device.member(1)
+        let work = try await device.publish([key])
+        let other = try await device.publish([key])
+        let app = try #require(SigningIdentity("TEAM:editor"))
+        let source = ApplicationRule(application: app, scope: .group(work.id, .login), decision: .fiveMinutes)
+        var state = PolicySnapshot()
+        try state.receive(await device.repo.groups(expected: device.header))
+        state.rules = [source, .init(application: app, scope: .all(.login), decision: .thirtyMinutes)]
+        _ = try await device.publish([], work)
+        try state.receive(await device.repo.groups(expected: device.header))
+        let review = try #require(state.pending.first)
+        #expect(AuthorizationCatalog(state).membershipChanges(review).left == [work.id])
+        _ = try await device.publish([], other)
+        try state.receive(await device.repo.groups(expected: device.header))
+        state.edit(source, remove: true)
+        state.edit(.init(application: app, scope: .group(other.id, .login), decision: .ask), remove: false)
+        state.edit(.init(application: app, scope: .all(.login), decision: .fifteenMinutes), remove: false)
+        let store = AuthorizationStore(storage: PolicyMemory())
+        _ = try store.save(state, replacing: nil)
+        state = try store.load().1
+        let updated = try #require(state.pending.first)
+        let changes = AuthorizationCatalog(state).membershipChanges(updated)
+        #expect(changes.left == [work.id] && changes.joined.isEmpty)
+        #expect(updated.id != review.id && updated.current == .matched(.fiveMinutes))
+        #expect(updated.proposed == .matched(.fifteenMinutes))
+        #expect(throws: PolicyFailure.self) { try state.review([review.id], allow: true) }
+        try state.review([updated.id], allow: true)
+        #expect(state.resolver.inherited(app, key, .login) == .matched(.fifteenMinutes))
     }
 
     @Test func overlappingReviewsKeepIndependentMembershipHistory() async throws {

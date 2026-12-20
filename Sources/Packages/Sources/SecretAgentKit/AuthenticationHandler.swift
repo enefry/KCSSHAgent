@@ -121,7 +121,8 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
     var matchedMode: () -> MatchedApprovalMode = { .direct }
     var preferredMinutes: () -> Int = { 0 }
     var rememberMinutes: (Int) -> Void = { _ in }
-    private var preferences = [UUID: Int]()
+    private var preferenceSequence: UInt64 = 0
+    private var pendingPreferences = [UUID: UInt64]()
     private var deadlines = [UUID: ContinuousClock.Instant]()
     var approvalChoice: (@MainActor (PolicyRequest, ResolvedPolicy) throws -> ApprovalChoice?)?
     public var requiresSaveAuthentication: @MainActor (AnySecret) -> Bool = { _ in true }
@@ -140,7 +141,8 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
 
     private func adopt(_ next: PolicySnapshot) {
         for proposal in proposals.values where !proposal.valid(in: next) { proposal.failed = true }
-        let old = snapshot.resolver
+        let previous = snapshot
+        let old = previous.resolver
         let updated = next.resolver
         for save in pendingSaves.values where !save.failed && !save.valid(in: next) {
             if updated.resolve(save.origin).policy != save.original {
@@ -163,16 +165,21 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
         }
         // Save waiters have no approval yet. They must resolve the new policy
         // themselves, including a newly committed grant or an immediate denial.
-        for (id, item) in activeRequests where saveWaiters[id] == nil && old.resolve(item).policy != updated.resolve(item).policy {
+        for (id, item) in activeRequests where saveWaiters[id] == nil && !approvals.reassessing.contains(id)
+            && old.resolve(item).policy != updated.resolve(item).policy {
             reject(id)
         }
         snapshot = next
         if interactive {
-            approvals.reassess { request in
-                guard let item = activeRequests[request.id], let key = item.key else { return false }
-                let oldGroups = old.groups.filter { $0.value.contains(key) }
-                let newGroups = updated.groups.filter { $0.value.contains(key) }
-                return oldGroups != newGroups || old.resolve(item).sources != updated.resolve(item).sources
+            approvals.refreshWaiting { request, offer in
+                guard let item = activeRequests[request.id], let key = item.key else { return nil }
+                let before = old.resolve(item)
+                let after = updated.resolve(item)
+                // Only a panel offering group saves depends on the other members.
+                let groupChanged = offer.canSave && previous.saveGroups(for: key, in: old) != next.saveGroups(for: key, in: updated)
+                guard groupChanged || before.sources != after.sources ||
+                        before.retained.isEmpty != after.retained.isEmpty else { return nil }
+                return approvalPlan(request, item: item, original: after.policy, restoring: nil, mode: offer.mode)
             }
         }
         wakeSaveWaiters()
@@ -268,7 +275,12 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
         policy = store
         approvals.onRejectAll = { [weak self] in
             guard let self, self.interactive else { return }
-            for id in self.saveWaiters.keys { self.reject(id) }
+            for id in self.approvals.reassessing.union(self.saveWaiters.keys) { self.reject(id) }
+            // A delivered signature can already own a pending authentication
+            // even though its task has not yet entered the interaction queue.
+            for save in self.pendingSaves.values where save.authentication != nil {
+                self.failSaveAuthentication(save)
+            }
         }
         do { try reload(store) }
         catch { failPolicy(error) }
@@ -450,7 +462,7 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
         generation = UUID()
         approvals.rejectAll()
         approvals.dismissFailure()
-        preferences.removeAll()
+        pendingPreferences.removeAll()
         changing?.invalidate()
         changing = nil
         confirmations = 0
@@ -521,7 +533,7 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
 
     func end(_ request: SignatureRequest) {
         deadlines[request.id] = nil
-        preferences[request.id] = nil
+        pendingPreferences[request.id] = nil
         activeRequests.removeValue(forKey: request.id)
         executing.removeValue(forKey: request.id)
         rejected.remove(request.id)
@@ -644,7 +656,11 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
                 if interactive {
                     if original != .singleRequest, let grant = grants[scope],
                        grant.baseline == original, let context = grant.context {
-                        if grant.uses == 0 { grants[scope]?.pending.insert(request.id) }
+                        if grant.uses == 0 {
+                            // Any pending delivery can be the first one to succeed.
+                            pendingPreferences[request.id] = grant.pending.first.flatMap { pendingPreferences[$0] }
+                            grants[scope]?.pending.insert(request.id)
+                        }
                         return context
                     }
                     return try await enqueueApproval(request, rule: rule, original: original, deadline: deadline)
@@ -819,7 +835,12 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
             if let save { save.approval = grant }
             else { grants[rule.scope] = grant }
         }
-        if let minutes = preferences.removeValue(forKey: request.id) { rememberMinutes(minutes) }
+        if let sequence = pendingPreferences[request.id] {
+            // Commit a choice once, on its first successful delivery. Older
+            // batches may still be signing when a newer choice succeeds.
+            pendingPreferences = pendingPreferences.filter { $0.value > sequence }
+            rememberMinutes(rule.minutes)
+        }
         uses += 1
         if reused { reuses += 1 }
         let result: LocalizedStringResource = reused ? .activityReused : (rule.scope.reusable ? .activitySigned : .activitySingle)
@@ -1138,14 +1159,33 @@ extension AuthenticationHandler {
     private func enqueueApproval(_ request: SignatureRequest, rule: AuthorizationRule, original: ResolvedPolicy,
                                  deadline: ContinuousClock.Instant) async throws -> AuthenticationContext {
         let item = activeRequests[request.id] ?? PolicyRequest(request)
-        let state = snapshot
         let restoring = original == .singleRequest ? nil : grants[rule.scope]
+        guard let plan = approvalPlan(request, item: item, original: original, restoring: restoring) else {
+            throw PolicyFailure.unavailable
+        }
+        let epoch = generation
+        let result = try await approvals.enqueue(request, scope: item.authenticationScope, offer: plan.offer,
+                                                 deadline: deadline, received: deadline - approvalTimeout,
+                                                 operation: plan.operation)
+        guard let result else { throw CancellationError() }
+        if Task.isCancelled || generation != epoch || rejected.contains(request.id) || ContinuousClock.now >= deadline {
+            release(result, for: request)
+            throw CancellationError()
+        }
+        return result
+    }
+
+    private func approvalPlan(_ request: SignatureRequest, item: PolicyRequest, original: ResolvedPolicy,
+                              restoring: Grant?, mode displayedMode: ApprovalPanel.Mode? = nil) -> ApprovalBatch.Plan? {
+        let state = snapshot
         var offer = ApprovalBatch.Offer(mode: .restricted, minutes: 0, maximum: 0)
         if let restoring {
-            offer = .init(mode: .restore, minutes: restoring.approvedMinutes)
+            offer = .init(mode: .restore, minutes: restoring.approvedMinutes, restoringGrant: restoring.id)
         } else if let exact = item.authenticationScope {
-            let resolution = state.resolver.resolve(item)
+            let resolver = state.resolver
+            let resolution = resolver.resolve(item)
             switch original {
+            case .unavailable, .matched(.deny): return nil
             case .unmatched, .chooseUpTo:
                 let preference = preferredMinutes()
                 let limit: Int
@@ -1154,16 +1194,11 @@ extension AuthenticationHandler {
                 let initial = AuthorizationRule.durations.contains(preference) && preference <= limit ? preference : 0
                 offer = .init(mode: .first, minutes: initial, maximum: limit, canSave: original == .unmatched)
             case .matched(let decision):
-                let mode: ApprovalPanel.Mode = switch matchedMode() {
-                case .direct: .direct
-                case .simple: .simple
-                case .full: .full
-                }
+                let mode = displayedMode ?? approvalMode()
                 let canSave = mode == .full && resolution.retained.isEmpty
                 offer = .init(mode: mode, minutes: decision.rawValue, maximum: canSave ? 60 : decision.rawValue,
                               canSave: canSave)
             case .singleRequest: break
-            case .unavailable: throw PolicyFailure.unavailable
             }
             // The selected duration and local ceiling can both differ from
             // the saved rule. All winning sources have the same decision.
@@ -1173,26 +1208,26 @@ extension AuthenticationHandler {
                 String(describing: $0) < String(describing: $1)
             }
             if offer.canSave {
-                offer.groups = state.resolver.groups.compactMap { id, members in
-                    members.contains(exact.key) && state.checkpoints[id]?.fork == nil ? id : nil
-                }.sorted { $0.uuidString < $1.uuidString }
+                offer.groups = state.saveGroups(for: exact.key, in: resolver).keys.sorted { $0.uuidString < $1.uuidString }
                 offer.separateAuthentication = requiresSaveAuthentication(request.secret)
             }
         }
         let epoch = generation
-        let result = try await approvals.enqueue(request, scope: item.authenticationScope, offer: offer,
-                                                 deadline: deadline, received: deadline - approvalTimeout) {
+        let operation: ApprovalBatch.Operation = {
             [weak self] batch, minutes, remember, edited in
             guard let self, epoch == self.generation else { throw CancellationError() }
             return try await self.authenticateBatch(batch, minutes: minutes, remember: remember, edited: edited,
                                                     original: original, presented: state, restoring: restoring?.id)
         }
-        guard let result else { throw CancellationError() }
-        if Task.isCancelled || generation != epoch || rejected.contains(request.id) || ContinuousClock.now >= deadline {
-            release(result, for: request)
-            throw CancellationError()
+        return (offer, operation)
+    }
+
+    private func approvalMode() -> ApprovalPanel.Mode {
+        switch matchedMode() {
+        case .direct: .direct
+        case .simple: .simple
+        case .full: .full
         }
-        return result
     }
 
     private func authenticateBatch(_ batch: ApprovalBatch, minutes: Int, remember: ApprovalRange?, edited: Bool,
@@ -1220,9 +1255,10 @@ extension AuthenticationHandler {
         }
         rule.minutes = minutes
         let requests = Set(batch.members.map(\.request))
-        for request in requests {
-            choices[request.id] = choice
-            if edited && original == .unmatched { preferences[request.id] = minutes }
+        for request in requests { choices[request.id] = choice }
+        if edited && original == .unmatched {
+            preferenceSequence += 1
+            for request in requests { pendingPreferences[request.id] = preferenceSequence }
         }
         let context = AuthenticationContext(secret: first.secret, requests: requests, force: true)
         batch.invalidate = { [weak self] in self?.invalidate(context.laContext) }

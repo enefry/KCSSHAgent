@@ -509,12 +509,25 @@ import SSHProtocolKit
         guard case .failure = await restricted.result else { throw Failure.unexpected }
         handler.pause(.sleep)
         handler.resume(.sleep)
+        guard let expiry = handler.activeGrants.first?.expiry else { throw Failure.unexpected }
         let restore = submit(target)
         for _ in 0..<100 where prompt.reason == nil { try await Task.sleep(for: .milliseconds(5)) }
         runtime.workspaceClosed()
-        guard handler.approvals.panels.first?.mode == .restore, prompt.reason != nil else { throw Failure.unexpected }
+        guard let recovery = handler.approvals.panels.first, recovery.mode == .restore,
+              prompt.owner == recovery.id, prompt.reason != nil else { throw Failure.unexpected }
+        let ticket = prompt.id
+        let later = submit(target)
+        for _ in 0..<100 where handler.approvals.panels.first?.count != 2 { try await Task.sleep(for: .milliseconds(5)) }
+        guard handler.approvals.panels.first?.count == 2 else { throw Failure.unexpected }
+        restore.cancel()
+        guard case .failure(let error) = await restore.result, error is CancellationError,
+              handler.approvals.panels.first?.id == recovery.id, prompt.id == ticket,
+              prompt.owner == recovery.id, prompt.reason != nil else { throw Failure.unexpected }
         prompt.finish("fixture")
-        try await restore.value
+        try await later.value
+        guard handler.confirmations == 1, handler.activeGrants.first?.expiry == expiry,
+              handler.approvals.panels.isEmpty else { throw Failure.unexpected }
+        emit("PASS shared recovery retains the password prompt and expiry after the first caller disconnects")
         emit("PASS independent approval panels, management closure preserves signing and recovery input")
 
         var login = origin

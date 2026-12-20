@@ -9,12 +9,11 @@ struct GroupCheckpoint: Codable, Equatable, Sendable {
     var unpublished: Bool
 
     mutating func observe(_ incoming: GroupRevision, draft: GroupRevision?) {
-        let parents = [incoming.previous, incoming.merged].compactMap { $0 }
-        let descendant = parents.contains(head.digest)
+        let descendant = incoming.hasParent(head)
         if let fork {
             // Follow either authenticated branch, but only a merge can clear
             // the conflict. A replay must not replace either newer tip.
-            let followsFork = parents.contains(fork.digest)
+            let followsFork = incoming.hasParent(fork)
             if followsFork {
                 guard incoming.version >= fork.version, incoming.revision > fork.revision,
                       !fork.deleted || incoming.deleted else { return }
@@ -57,6 +56,9 @@ public struct GroupReview: Codable, Equatable, Sendable, Identifiable {
     // A second application or operation may start its review after another
     // membership change. Share the key baseline only when it still applies.
     let baselineOverride: Set<UUID>?
+    // Keep the reason for the local ceiling even if the source rule is
+    // removed later. Older pending items only recorded the key baseline.
+    let departed: Set<UUID>?
 }
 
 /// One local transaction covers rules, trusted snapshots, differences and the
@@ -98,6 +100,12 @@ struct PolicySnapshot: Codable, Equatable, Sendable {
         return result
     }
 
+    func saveGroups(for key: PolicyKey, in resolver: AuthorizationResolver) -> [UUID: Set<PolicyKey>] {
+        resolver.groups.filter { id, members in
+            members.contains(key) && checkpoints[id]?.fork == nil
+        }
+    }
+
     mutating func receive(_ batch: GroupSync) throws {
         guard vault == nil || vault == batch.vault else { throw PolicyFailure.stale }
         vault = batch.vault
@@ -107,7 +115,7 @@ struct PolicySnapshot: Codable, Equatable, Sendable {
             let draft = batch.localWrites[id]
             if let draft, draft.digest != revision.digest, revision.revision >= draft.revision {
                 let head = checkpoints[id]?.head
-                let recoversWrite = head.map { draft.revision > $0.revision && draft.previous == $0.digest }
+                let recoversWrite = head.map { draft.revision > $0.revision && draft.hasParent($0) }
                     ?? (draft.revision < revision.revision)
                 if recoversWrite {
                     // Enforce a recovered tightening even if the next snapshot
@@ -164,15 +172,19 @@ struct PolicySnapshot: Codable, Equatable, Sendable {
                 let change = original.change(to: candidate)
                 let prior = pending.first { $0.scope == scope }
                 let exceptions = exactTargets(scope)
-                let relevant = Set(rules.compactMap { rule -> UUID? in
-                    guard rule.application == app, case .group(let group, op) = rule.scope,
-                          current.contains(group) else { return nil }
+                let ruleGroups = Set(rules.compactMap { rule -> UUID? in
+                    guard rule.application == app, case .group(let group, op) = rule.scope else { return nil }
                     return group
                 })
+                let relevant = current.intersection(ruleGroups)
+                let start = prior.map { $0.baselineOverride ?? baseline[key] ?? previous } ?? previous
+                var departed = prior?.departed ?? start.subtracting(previous).intersection(ruleGroups)
+                departed.formUnion(previous.subtracting(current).intersection(start).intersection(ruleGroups))
+                departed.subtract(current)
                 let held = retained.contains { $0.application == app && $0.key == key && $0.coverage.operation == op }
                 let beforePolicy = AuthorizationResolver(rules: rules, groups: before).inherited(app, key, op)
                 if prior == nil, held, candidate == beforePolicy { continue }
-                if prior?.proposed == candidate, prior?.groups == relevant,
+                if prior?.proposed == candidate, prior?.groups == relevant, prior?.departed == departed,
                    prior?.current == change.immediate, prior?.exceptions == exceptions { continue }
                 pending.removeAll { $0.scope == scope }
                 retained = retained.filter { $0.application != app || $0.key != key || $0.coverage.operation != op }
@@ -185,7 +197,7 @@ struct PolicySnapshot: Codable, Equatable, Sendable {
                         coverage: .remaining(op, excluding: exceptions), policy: change.immediate))
                     pending.append(GroupReview(id: UUID(), scope: scope, current: change.immediate,
                                                proposed: candidate, groups: relevant, exceptions: exceptions,
-                                               baselineOverride: override))
+                                               baselineOverride: override, departed: departed))
                 }
             }
             if pending.contains(where: { $0.scope.key == key }) {
@@ -277,7 +289,7 @@ struct PolicySnapshot: Codable, Equatable, Sendable {
                 if let prior {
                     pending.append(.init(id: UUID(), scope: scope, current: change.immediate,
                                          proposed: result, groups: groups, exceptions: prior.exceptions,
-                                         baselineOverride: prior.baselineOverride))
+                                         baselineOverride: prior.baselineOverride, departed: prior.departed))
                 }
             }
             if !pending.contains(where: { $0.scope.key == scope.key }) { baseline[scope.key] = nil }
@@ -300,7 +312,7 @@ struct PolicySnapshot: Codable, Equatable, Sendable {
             let prior = pending[index]
             pending[index] = GroupReview(id: UUID(), scope: scope, current: prior.current,
                                          proposed: prior.proposed, groups: prior.groups, exceptions: exclusions,
-                                         baselineOverride: prior.baselineOverride)
+                                         baselineOverride: prior.baselineOverride, departed: prior.departed)
         }
     }
 

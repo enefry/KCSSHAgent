@@ -27,6 +27,11 @@ public struct GroupRevision: Hashable, Codable, Sendable {
     package let signedBytes: Data
     package let digest: Data
 
+    /// A merge names the synchronized branch first, which may be either local tip.
+    package func hasParent(_ parent: Self) -> Bool {
+        id == parent.id && vault == parent.vault && (previous == parent.digest || merged == parent.digest)
+    }
+
     package init(id: UUID, vault: String, version: UInt64, revision: UInt64,
                  previous: Data, merged: Data?, encryptedName: Data, members: Set<PolicyKey>,
                  deleted: Bool, signedBytes: Data, digest: Data) {

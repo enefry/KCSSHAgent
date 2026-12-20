@@ -40,6 +40,106 @@ import SettingsKit
         #expect(preference == 15)
     }
 
+    @Test(arguments: [true, false])
+    func lastSuccessfulChoiceWinsDespiteOutOfOrderDelivery(newerSucceeds: Bool) async throws {
+        let h = try interactive()
+        var saved: [Int] = []
+        h.rememberMinutes = { saved.append($0) }
+        let delayed = request()
+        h.begin(delayed)
+        defer { h.end(delayed) }
+        let pending = Task { try await h.authenticatedContext(for: delayed, context: h.context(for: delayed)) }
+        let initial = try await panel(h)
+        #expect(h.approvals.approve(initial, minutes: 15, remember: nil, edited: true))
+        let context = try await pending.value
+        defer { h.release(context, for: delayed) }
+        #expect(saved.isEmpty)
+
+        let newer = Task { try await deliver(h, request(host: 2), success: newerSucceeds) }
+        let next = try await panel(h)
+        #expect(h.approvals.approve(next, minutes: 5, remember: nil, edited: true))
+        try await newer.value
+        try h.validate(delayed, context: context, generation: h.generation)
+        try h.prepareDelivery(delayed)
+        h.signed(delayed)
+        #expect(saved == (newerSucceeds ? [5] : [15]))
+        #expect(h.activeGrants.count == (newerSucceeds ? 2 : 1))
+    }
+
+    @Test func laterDeliveryCanCommitAnUnusedGrantsPreference() async throws {
+        let h = try interactive()
+        var saved: [Int] = []
+        h.rememberMinutes = { saved.append($0) }
+        let first = request()
+        h.begin(first)
+        let pending = Task { try await h.authenticatedContext(for: first, context: h.context(for: first)) }
+        let shown = try await panel(h)
+        #expect(h.approvals.approve(shown, minutes: 15, remember: nil, edited: true))
+        let context = try await pending.value
+        #expect(saved.isEmpty)
+        // A later caller delivers first. The original socket then disconnects.
+        try await deliver(h, request())
+        h.release(context, for: first)
+        h.end(first)
+        try await deliver(h, request())
+        #expect(h.confirmations == 1 && h.uses == 2 && h.reuses == 1)
+        #expect(saved == [15])
+    }
+
+    @Test(arguments: [false, true])
+    func immediateSaveRematchesQueuedTargetBeforeWaiterResumes(rejectAll: Bool) async throws {
+        let h = try interactive()
+        let first = request()
+        h.begin(first)
+        let pending = Task { try await h.authenticatedContext(for: first, context: h.context(for: first)) }
+        let shown = try await panel(h)
+        #expect(h.approvals.approve(shown, minutes: 5, remember: .all, edited: true))
+        let context = try await pending.value
+        let other = Task { try await deliver(h, request(host: 2)) }
+        let waiting = try await panel(h)
+        #expect(waiting.mode == .first)
+        try h.validate(first, context: context, generation: h.generation)
+        try h.prepareDelivery(first)
+        h.signed(first)
+        h.release(context, for: first)
+        h.end(first)
+        #expect(h.snapshot.rules.count == 1 && h.pendingSaves.isEmpty)
+        if rejectAll {
+            h.approvals.rejectAll()
+            await #expect(throws: CancellationError.self) { try await other.value }
+            #expect(h.uses == 1 && h.confirmations == 1)
+        } else {
+            try await other.value
+            #expect(h.uses == 2 && h.confirmations == 2 && h.activeGrants.count == 2)
+        }
+        #expect(h.approvals.panels.isEmpty && h.saveWaiters.isEmpty)
+    }
+
+    @Test func rejectAllIncludesSaveBeforeAuthenticationEnqueues() async throws {
+        let h = try interactive()
+        h.requiresSaveAuthentication = { _ in true }
+        var prompts = 0
+        h.saveAuthentication = { _, _ in prompts += 1; return true }
+        let first = request()
+        h.begin(first)
+        let pending = Task { try await h.authenticatedContext(for: first, context: h.context(for: first)) }
+        let shown = try await panel(h)
+        #expect(h.approvals.approve(shown, minutes: 5, remember: .exact, edited: true))
+        let context = try await pending.value
+        let other = Task { try await deliver(h, request(host: 2)) }
+        _ = try await panel(h)
+        try h.validate(first, context: context, generation: h.generation)
+        try h.prepareDelivery(first)
+        h.signed(first)
+        h.release(context, for: first)
+        h.end(first)
+        h.approvals.rejectAll()
+        await #expect(throws: CancellationError.self) { try await other.value }
+        try await wait { h.pendingSaves.isEmpty }
+        #expect(prompts == 0 && h.approvals.saveFailed)
+        #expect(h.uses == 1 && h.snapshot.rules.isEmpty && h.grants.isEmpty)
+    }
+
     @Test func displayedMembershipMustMatchAndLaterArrivalsWait() async throws {
         let h = try interactive()
         let gate = Gate()
@@ -315,6 +415,119 @@ extension ApprovalQueueTests {
         gate.finish()
         try await active.value
         #expect(h.activeGrants.count == 1 && h.confirmations == 1)
+    }
+
+    @Test(arguments: [true, false])
+    func interactiveRecoverySharesLaterWaiters(cancelPrompt: Bool) async throws {
+        let clock = ClockFixture()
+        let h = try interactive(.init(rules: [timed]), clock: clock)
+        try await deliver(h, request())
+        let expiry = try #require(h.activeGrants.first?.expiry)
+        h.pause(.screen)
+        clock.instant += .seconds(60)
+        h.resume(.screen)
+        let gate = Gate()
+        var prompts = 0
+        h.challenge = { _, _, _ in
+            prompts += 1
+            if prompts == 1 { return await gate.wait() }
+            return false
+        }
+        let initial = Task { try await deliver(h, request()) }
+        try await wait { gate.continuation != nil }
+        let restoring = try await panel(h)
+        let later = (0..<2).map { _ in Task { try await deliver(h, request()) } }
+        try await wait { h.approvals.panels.map(\.count).reduce(0, +) == 3 }
+        #expect(h.approvals.panels.map(\.id) == [restoring.id])
+        initial.cancel()
+        await #expect(throws: CancellationError.self) { try await initial.value }
+        #expect(h.approvals.panels.first?.id == restoring.id)
+        gate.finish(!cancelPrompt)
+        for waiter in later {
+            if cancelPrompt {
+                await #expect(throws: CancellationError.self) { try await waiter.value }
+            } else { try await waiter.value }
+        }
+        #expect(prompts == 1 && h.approvals.panels.isEmpty)
+        let grant = try #require(h.activeGrants.first)
+        #expect(grant.expiry == expiry && grant.needsUnlock == cancelPrompt)
+        #expect(grant.uses == (cancelPrompt ? 1 : 3))
+    }
+
+    @Test func simpleApprovalSurvivesUnrelatedGroupMemberRemoval() async throws {
+        let target = request()
+        let other = request("other")
+        var state = PolicySnapshot(rules: [timed])
+        state.hardware[UUID()] = [try #require(PolicyRequest(target).key), try #require(PolicyRequest(other).key)]
+        let h = try interactive(state)
+        h.matchedMode = { .simple }
+        let caller = Task { try await deliver(h, target) }
+        defer { h.approvals.rejectAll() }
+        let original = try await panel(h)
+        #expect(original.mode == .simple && !original.canSave)
+        h.revokeKey(other.secret, removedHardware: true)
+        let current = try await panel(h)
+        try #require(current.id == original.id && current.revision == original.revision)
+        try #require(h.approvals.approve(original, minutes: 5, remember: nil, edited: true))
+        try await caller.value
+        #expect(h.activeGrants.first?.approvedMinutes == 5)
+    }
+
+    @Test(arguments: [true, false])
+    func refreshedGroupApprovalKeepsItsPlace(directFollower: Bool) async throws {
+        let target = request()
+        let other = request("other")
+        let follower = request("follower")
+        let group = UUID()
+        var state = PolicySnapshot()
+        state.hardware[group] = [try #require(PolicyRequest(target).key), try #require(PolicyRequest(other).key)]
+        if directFollower {
+            let key = try #require(PolicyRequest(follower).key)
+            state.rules = [.init(application: app, scope: .key(key, .login), decision: .fiveMinutes)]
+        }
+        let h = try interactive(state)
+        let received = ContinuousClock.now
+        let first = Task { try await deliver(h, target, received: received) }
+        _ = try await panel(h)
+        let sibling = Task { try await deliver(h, request(), received: received) }
+        let old = try await panel(h, count: 2)
+        let second = Task { try await deliver(h, follower, received: received) }
+        defer { h.approvals.rejectAll() }
+        try await wait { h.approvals.panels.count == 2 }
+        h.revokeKey(other.secret, removedHardware: true)
+        let updated = try #require(h.approvals.panels.first)
+        try #require(updated.request.id == target.id && updated.id != old.id)
+        #expect(updated.deadline == old.deadline && updated.groups == [group] && updated.count == 2)
+        #expect(h.approvals.panels.count == 2 && !h.approvals.panels[1].authenticating)
+        #expect(!h.approvals.approve(old, minutes: 5, remember: .group(group), edited: true))
+        try #require(h.approvals.approve(updated, minutes: 5, remember: .group(group), edited: true))
+        try await first.value
+        try await sibling.value
+        #expect(h.catalog.rule(app, .group(group, .login))?.decision == .fiveMinutes)
+        if !directFollower {
+            let next = try await panel(h)
+            try #require(h.approvals.approve(next, minutes: 0, remember: nil, edited: false))
+        }
+        try await second.value
+        #expect(h.confirmations == 2 && h.uses == 3)
+    }
+
+    @Test func equalDeadlinesFollowArrivalAfterEarlierMemberLeaves() async throws {
+        let h = try interactive()
+        let received = ContinuousClock.now
+        let first = Task { try await deliver(h, request(), received: received) }
+        let original = try await panel(h)
+        let second = Task { try await deliver(h, request(host: 2), received: received) }
+        try await wait { h.approvals.panels.count == 2 }
+        let earlier = Task { try await deliver(h, request(host: 2), received: received - .seconds(10)) }
+        try await wait { h.approvals.panels.first?.count == 2 }
+        earlier.cancel()
+        await #expect(throws: CancellationError.self) { try await earlier.value }
+        #expect(h.approvals.panels.first?.id == original.id)
+        h.approvals.rejectAll()
+        for task in [first, second] {
+            await #expect(throws: CancellationError.self) { try await task.value }
+        }
     }
 
     @Test func reauthenticationOnExpiryUsesModeWithoutRestartingRequestDeadline() async throws {

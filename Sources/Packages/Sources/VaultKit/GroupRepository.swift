@@ -48,8 +48,8 @@ extension VaultRepository {
         // A signed successor acknowledges the local branch. Leaving an old
         // journal behind would incorrectly block edits after a second successor.
         for write in batch.localWrites.values {
-            guard batch.revisions.contains(where: { $0.id == write.id && $0.revision > write.revision &&
-                    ($0.previous == write.digest || $0.merged == write.digest) }) else { continue }
+            guard batch.revisions.contains(where: { $0.revision > write.revision && $0.hasParent(write) })
+            else { continue }
             let account = batch.vault + "." + write.id.uuidString
             if try storage.read(.groupDraft, account) == write.signedBytes {
                 try storage.remove(.groupDraft, account)
@@ -107,7 +107,7 @@ extension VaultRepository {
         if let draft {
             let local = try GroupSnapshot.verify(draft, account: account, trust: trust)
             guard let prior, local.digest == prior.digest || local.digest == other?.digest ||
-                    prior.previous == local.digest || prior.merged == local.digest ||
+                    prior.hasParent(local) ||
                     (prior.revision > local.revision && other != nil) else { throw VaultError.conflict }
         }
         let signer = try trust.signer(metadata, header: h, master: master)

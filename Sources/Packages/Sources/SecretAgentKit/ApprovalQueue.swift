@@ -78,6 +78,7 @@ struct ReassessApproval: Error {}
 @MainActor final class ApprovalBatch {
     struct Member {
         let id: UUID
+        let arrival: UInt64
         let request: SignatureRequest
         let deadline: ContinuousClock.Instant
         let continuation: CheckedContinuation<AuthenticationContext?, any Error>
@@ -86,6 +87,7 @@ struct ReassessApproval: Error {}
     struct Offer {
         let mode: ApprovalPanel.Mode
         let minutes: Int
+        var restoringGrant: UUID?
         var maximum = 60
         var sources: [ApprovalRange] = []
         var matchedMinutes: Int?
@@ -96,6 +98,7 @@ struct ReassessApproval: Error {}
     }
 
     typealias Operation = @MainActor (ApprovalBatch, Int, ApprovalRange?, Bool) async throws -> AuthenticationContext?
+    typealias Plan = (offer: Offer, operation: Operation)
     let id = UUID()
     var revision = UUID()
     let offer: Offer
@@ -108,9 +111,9 @@ struct ReassessApproval: Error {}
     var selectedMinutes: Int?
     var selectedRange: ApprovalRange?
 
-    init(_ member: Member, offer: Offer, scope: ExactAuthenticationScope?,
+    init(_ members: [Member], offer: Offer, scope: ExactAuthenticationScope?,
          ready: ContinuousClock.Instant, operation: @escaping Operation) {
-        members = [member]
+        self.members = members
         self.offer = offer
         self.scope = scope
         self.ready = ready
@@ -136,6 +139,10 @@ struct ReassessApproval: Error {}
     public var onChange: (() -> Void)?
     var onRejectAll: (() -> Void)?
     @ObservationIgnored private var batches: [ApprovalBatch] = []
+    // A rule may commit synchronously between resuming a queued caller and
+    // that caller entering the policy loop again. It is still unapproved.
+    @ObservationIgnored private(set) var reassessing = Set<UUID>()
+    @ObservationIgnored private var arrival: UInt64 = 0
     @ObservationIgnored private var alarm: Task<Void, Never>?
     var collection: Duration = .milliseconds(50)
     @ObservationIgnored var collectionTime: () -> ContinuousClock.Instant = { .now }
@@ -156,18 +163,27 @@ struct ReassessApproval: Error {}
                  operation: @escaping ApprovalBatch.Operation) async throws -> AuthenticationContext? {
         try Task.checkCancellation()
         let id = offer.mode == .save ? UUID() : request.id
+        defer { reassessing.remove(id) }
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                let entry = ApprovalBatch.Member(id: id, request: request, deadline: deadline, continuation: continuation)
+                arrival += 1
+                let entry = ApprovalBatch.Member(id: id, arrival: arrival, request: request,
+                                                 deadline: deadline, continuation: continuation)
                 if let scope, let batch = batches.first(where: {
-                    $0.task == nil && $0.scope == scope && $0.offer.mode == offer.mode
+                    guard $0.scope == scope, $0.offer.mode == offer.mode else { return false }
+                    // Recovery restores an existing grant, not a new one-time approval.
+                    // Callers for that same grant share the in-progress unlock.
+                    if offer.mode == .restore {
+                        return offer.restoringGrant != nil && $0.offer.restoringGrant == offer.restoringGrant
+                    }
+                    return $0.task == nil
                 }) {
                     batch.members.append(entry)
                     batch.revision = UUID()
                 } else {
                     let collect = offer.mode == .direct && offer.minutes == 0
                     let ready = received.advanced(by: collect ? collection : .zero)
-                    batches.append(ApprovalBatch(entry, offer: offer, scope: scope, ready: ready, operation: operation))
+                    batches.append(ApprovalBatch([entry], offer: offer, scope: scope, ready: ready, operation: operation))
                 }
                 pump()
             }
@@ -212,6 +228,19 @@ struct ReassessApproval: Error {}
         pump()
     }
 
+    /// Replace a stale panel and its captured policy together. Removing and
+    /// re-enqueuing would let a later direct authentication start in the gap.
+    func refreshWaiting(_ refresh: (SignatureRequest, ApprovalBatch.Offer) -> ApprovalBatch.Plan?) {
+        for index in batches.indices {
+            let batch = batches[index]
+            guard batch.task == nil, batch.scope != nil, batch.offer.mode != .restore,
+                  let plan = refresh(batch.members[0].request, batch.offer) else { continue }
+            batches[index] = ApprovalBatch(batch.members, offer: plan.offer, scope: batch.scope,
+                                           ready: batch.ready, operation: plan.operation)
+        }
+        pump()
+    }
+
     func reassess(restoring: Bool = false, where changed: (SignatureRequest) -> Bool) {
         for batch in batches where batch.offer.mode != .save {
             guard changed(batch.members[0].request) else { continue }
@@ -232,7 +261,8 @@ struct ReassessApproval: Error {}
     private func finish(_ batch: ApprovalBatch, _ result: Result<AuthenticationContext?, any Error>) {
         guard let index = batches.firstIndex(where: { $0 === batch }) else { return }
         batches.remove(at: index)
-        if case .failure = result {
+        if case .failure(let error) = result {
+            if error is ReassessApproval { reassessing.formUnion(batch.members.map(\.id)) }
             batch.task?.cancel()
             batch.invalidate?()
         }
@@ -266,10 +296,12 @@ struct ReassessApproval: Error {}
         for batch in batches {
             for member in batch.members where member.deadline <= now { drop(member.id, from: batch) }
         }
-        // Stable sort preserves arrival order when two deadlines coincide.
+        // A member with an earlier deadline may have temporarily moved its
+        // batch ahead of another. Break ties using the oldest live caller.
         batches.sort { a, b in
             if (a.task == nil) != (b.task == nil) { return a.task != nil }
-            return a.deadline < b.deadline
+            if a.deadline != b.deadline { return a.deadline < b.deadline }
+            return a.members[0].arrival < b.members[0].arrival
         }
         guard let first = batches.first else { publish(); return }
         var wake = batches.map(\.deadline).min() ?? first.deadline

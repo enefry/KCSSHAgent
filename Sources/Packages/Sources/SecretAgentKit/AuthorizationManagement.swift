@@ -152,6 +152,9 @@ public struct AuthorizationCatalog: Sendable {
     public func membershipChanges(_ review: GroupReview) -> (joined: Set<UUID>, left: Set<UUID>) {
         let key = review.scope.key
         let old = review.baselineOverride ?? state.baseline[key] ?? []
+        if let departed = review.departed {
+            return (review.groups.subtracting(old), departed)
+        }
         let now = Set(resolver.groups.compactMap { $0.value.contains(key) ? $0.key : nil })
         let relevant = Set(rules.compactMap { rule -> UUID? in
             guard rule.application == review.scope.application, case .group(let id, let op) = rule.scope,

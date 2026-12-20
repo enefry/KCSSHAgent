@@ -407,11 +407,17 @@ extension VaultSigningTests {
         ]), replacing: nil)
         let handler = AuthenticationHandler(settingsStore: .init(), policyStorage: memory)
         handler.interactive = true
-        var received: ContinuousClock.Instant?
+        var arrivals = [ContinuousClock.Instant]()
+        var batches = [(id: UUID, count: Int, frozen: ContinuousClock.Instant)]()
+        handler.approvals.onChange = { [weak handler] in
+            guard let panel = handler?.approvals.panels.first, panel.authenticating,
+                  batches.last?.id != panel.id else { return }
+            batches.append((panel.id, panel.count, .now))
+        }
         var intervals = [Duration]()
         vault.requestPassword = { _ in password }
         handler.challenge = { _, context, reason in
-            if let received { intervals.append(received.duration(to: .now)) }
+            if let received = arrivals.first { intervals.append(received.duration(to: .now)) }
             return try await vault.preparePassword(for: key, context: context, reason: reason)
         }
         handler.onInvalidate = { vault.invalidate($0) }
@@ -431,7 +437,7 @@ extension VaultSigningTests {
                     for await frame in session.frames {
                         guard session.provenance.chain.first?.path == "/usr/bin/ssh-keygen",
                               let request = try? SSHAgentInputParser().parse(data: frame.data) else { return }
-                        if case .signRequest = request, received == nil { received = frame.received }
+                        if case .signRequest = request { arrivals.append(frame.received) }
                         await agent.handle(request: request, provenance: origin, hosts: nil, received: frame.received,
                                            connected: session.connected, deliver: session.write)
                     }
@@ -451,7 +457,8 @@ extension VaultSigningTests {
         for milliseconds in [40, 50, 60] {
             handler.approvals.collection = .milliseconds(milliseconds)
             for size in [1, 3] {
-                received = nil
+                arrivals.removeAll()
+                batches.removeAll()
                 intervals.removeAll()
                 let before = handler.confirmations
                 let tasks = (0..<size).map { index in Task {
@@ -462,10 +469,17 @@ extension VaultSigningTests {
                     _ = try await client.run("git", args + ["verify-commit", commit])
                 }
                 let delay = try #require(intervals.first)
+                let first = try #require(arrivals.min())
+                let last = try #require(arrivals.max())
+                let freeze = try #require(batches.first?.frozen)
                 let prompts = handler.confirmations - before
                 #expect((1...size).contains(prompts) && delay >= .milliseconds(milliseconds))
+                #expect(arrivals.count == size && batches.count == prompts)
+                #expect(batches.map(\.count).reduce(0, +) == size)
+                if last > freeze { #expect(prompts > 1) }
                 #expect(handler.grants.isEmpty)
-                print("Git approval collection=\(milliseconds)ms requests=\(size) prompts=\(prompts) firstChallenge=\(delay)")
+                print("Git approval collection=\(milliseconds)ms requests=\(size) prompts=\(prompts) firstChallenge=\(delay) " +
+                      "arrivalSpread=\(first.duration(to: last)) firstFreeze=\(first.duration(to: freeze)) batches=\(batches.map(\.count))")
             }
         }
         #expect(handler.uses == 12 && handler.reuses == 0)
