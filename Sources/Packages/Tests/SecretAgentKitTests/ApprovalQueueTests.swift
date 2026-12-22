@@ -51,6 +51,72 @@ import SettingsKit
         await #expect(throws: CancellationError.self) { try await later.value }
     }
 
+    @Test(arguments: [PolicyDecision.oneDay, .oneWeek, .oneMonth, .forever], [false, true])
+    func longApprovalStartsOnDeliveryAndSurvivesReuse(decision: PolicyDecision, remember: Bool) async throws {
+        let memory = PolicyMemory()
+        let clock = ClockFixture()
+        let h = try handler(.init(), memory: memory, clock: clock)
+        h.interactive = true
+        h.requiresSaveAuthentication = { _ in false }
+        defer { h.approvals.rejectAll() }
+        let task = Task {
+            try await deliver(h, request(), beforeWrite: { clock.instant += .seconds(10) })
+        }
+        let first = try await panel(h)
+        try #require(h.approvals.approve(first, minutes: decision.rawValue,
+                                         remember: remember ? .exact : nil, edited: true))
+        try await task.value
+        let stored = try AuthorizationStore(storage: memory).load().1
+        #expect(stored.rules.map(\.decision) == (remember ? [decision] : []))
+        let grant = try #require(h.activeGrants.first)
+        #expect(grant.approvedMinutes == decision.rawValue)
+        switch decision {
+        case .oneDay: #expect(grant.expiry == clock.instant + .seconds(86_400))
+        case .oneWeek: #expect(grant.expiry == clock.instant + .seconds(604_800))
+        case .oneMonth:
+            let interval = clock.instant.duration(to: try #require(grant.expiry))
+            #expect(interval >= .seconds(27 * 86_400) && interval <= .seconds(32 * 86_400))
+        case .forever: #expect(grant.expiry == nil && grant.remaining == nil)
+        default: Issue.record("Unexpected approval duration")
+        }
+        clock.instant += .seconds(3601)
+        try await deliver(h, request())
+        #expect(h.reuses == 1 && h.activeGrants.first?.expiry == grant.expiry)
+        if let end = grant.expiry {
+            clock.instant = end
+            h.expire()
+        } else {
+            h.pause(.screen)
+            clock.instant += .seconds(365 * 86_400)
+            h.resume(.screen)
+            try await deliver(h, request())
+            clock.instant += .seconds(3600)
+            h.expire()
+            let restored = try #require(h.activeGrants.first)
+            #expect(restored.expiry == nil && restored.uses == 3)
+            h.revoke(restored.rule.scope)
+        }
+        #expect(h.activeGrants.isEmpty)
+    }
+
+    @Test func newHostRequiresItsOwnApprovalForTheSameKeyAndUser() async throws {
+        let h = try interactive()
+        defer { h.approvals.rejectAll() }
+        let first = Task { try await deliver(h, request(host: 1)) }
+        let initial = try await panel(h)
+        try #require(h.approvals.approve(initial, minutes: 15, remember: nil, edited: true))
+        try await first.value
+        try await deliver(h, request(host: 1))
+        let other = request(host: 2)
+        let pending = Task { try await deliver(h, other) }
+        let next = try await panel(h)
+        #expect(next.mode == .first && next.request.id == other.id)
+        #expect(h.reuses == 1 && h.confirmations == 1)
+        h.approvals.reject(next.id)
+        await #expect(throws: CancellationError.self) { try await pending.value }
+        #expect(h.activeGrants.count == 1)
+    }
+
     @Test func policyEditCancelsStartedAuthentication() async throws {
         let h = try interactive()
         let gate = Gate()

@@ -1,5 +1,7 @@
 import SwiftUI
+import SecretKit
 import VaultKit
+import SSHClient
 
 /// An empty library is a normal destination, including while iCloud is syncing.
 struct SetupView: View {
@@ -8,14 +10,14 @@ struct SetupView: View {
     var body: some View {
         if let failure = runtime.vault.lastError {
             ContentUnavailableView {
-                Label(String(localized: .workspaceVaultError), systemImage: "exclamationmark.icloud")
+                Label(String(appLocalized: .workspaceVaultError), systemImage: "exclamationmark.icloud")
             } description: {
                 Text(failure)
             } actions: { refresh }
         } else if !runtime.vault.snapshot.hasHeader {
             WorkspaceForm {
-                WorkspaceHeading(icon: "lock.icloud", title: String(localized: .workspaceIcloudSetup),
-                                 subtitle: String(localized: .workspaceIcloudHelp))
+                WorkspaceHeading(icon: "lock.icloud", title: String(appLocalized: .workspaceIcloudSetup),
+                                 subtitle: String(appLocalized: .workspaceIcloudHelp))
                 Section(.workspaceExisting) {
                     HStack {
                         Text(.workspaceWait)
@@ -35,13 +37,14 @@ struct SetupView: View {
             }
         } else {
             ContentUnavailableView {
-                Label(String(localized: .workspaceNoKeys), systemImage: "key.icloud")
+                Label(String(appLocalized: .workspaceNoKeys), systemImage: "key.icloud")
             } description: {
                 Text(.workspaceNewHelp)
             } actions: {
                 VStack(spacing: 12) {
                     Button(.vaultNewKey) { runtime.navigation.create(in: runtime.vault) }
                         .buttonStyle(.borderedProminent)
+                    Button(BatchBackupView.title) { runtime.navigation.editor = .batchBackup }
                     Button(.backupRestoreMenu) { runtime.navigation.choosingBackup = true }
                 }
             }

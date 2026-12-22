@@ -10,6 +10,7 @@ import SSHProtocolKit
 @testable import CertificateKit
 @testable import SecretAgentKit
 @testable import VaultKit
+@testable import SSHClient
 
 /// This entry point exists only in the dedicated signed integration build.
 /// No runtime switch on the shipping app can enter this mode.
@@ -44,7 +45,7 @@ import SSHProtocolKit
         let files: any PolicyStorage = memory ? PolicyMemory() : PolicyFiles(verificationID: id)
         let storage: any VaultStorage = memory ? EphemeralStorage() : SystemVaultStorage(verificationID: id)
         let peerStorage: any VaultStorage = memory ? EphemeralStorage() : SystemVaultStorage(verificationID: peerID)
-        let sockets = (0..<3).map { _ in
+        let sockets = (0..<4).map { _ in
             URL.homeDirectory.appending(path: "check-" + UUID().uuidString.prefix(12) + ".sock")
         }
         var failed = false
@@ -212,6 +213,9 @@ import SSHProtocolKit
         list.add(store: vault)
         vault.requestPassword = { _ in password }
         defer { vault.lock() }
+        if storage is EphemeralStorage {
+            try await checkTerminal(sockets[3], key, vault, list)
+        }
         try await receiveFixtures(sockets[0], key, vault, list, files, updated,
                                   enrollmentPassword: interactive ? password : nil)
         if interactive {
@@ -249,6 +253,106 @@ import SSHProtocolKit
             throw Failure.unexpected
         }
         emit("PASS encrypted backup survived rotation and deletion, restored disabled under new ID")
+    }
+
+    /// Exercise the signed app's real audit token, XPC parser and socket protocol.
+    /// Each synthetic server exchange has a new session ID and an isolated test key.
+    private static func checkTerminal(_ socket: URL, _ key: VaultSecret, _ vault: VaultStore,
+                                      _ stores: SecretStoreList) async throws {
+        let memory = PolicyMemory()
+        _ = try AuthorizationStore(storage: memory).save(PolicySnapshot(), replacing: nil)
+        let handler = AuthenticationHandler(settingsStore: .init(), policyStorage: memory)
+        handler.managementAuthentication = { _ in true }
+        handler.challenge = { _, context, reason in
+            try await vault.preparePassword(for: key, context: context, reason: reason)
+        }
+        handler.onInvalidate = { vault.invalidate($0) }
+        let controller = try SocketController(path: socket.path)
+        let service = Task {
+            for await session in controller.sessions {
+                defer { session.close() }
+                let parser = try await XPCAgentInputParser()
+                let agent = Agent(storeList: stores, certificateStore: CertificateStore(testCertificates: []),
+                                  authenticationHandler: handler)
+                for await frame in session.messages {
+                    let request = try await parser.parse(data: frame)
+                    await agent.handle(request: request, session: session, hosts: nil)
+                }
+            }
+        }
+        defer { service.cancel(); handler.lock() }
+        let client = MacAgent(path: socket.path)
+        let blob = OpenSSHPublicKeyWriter().data(secret: key)
+        let host = Curve25519.Signing.PrivateKey()
+        let kind = Data("ssh-ed25519".utf8).framed
+        let hostKey = kind + host.publicKey.rawRepresentation.framed
+        func login(_ user: String, valid: Bool = true) async throws -> AuthorizationRule {
+            let id = Data(SHA256.hash(data: Data(UUID().uuidString.utf8)))
+            let signature = try host.signature(for: valid ? id : Data())
+            let proof = HostProof(key: hostKey, signature: kind + signature.framed)
+            var message = id.framed + Data([50]) + Data(user.utf8).framed
+            message += Data("ssh-connection".utf8).framed + Data("publickey".utf8).framed + Data([1])
+            message += Data("ecdsa-sha2-nistp384".utf8).framed + blob.framed
+            _ = try await client.sign(message, key: blob, proof: proof)
+            guard let rule = handler.activity.first?.rule else { throw Failure.unexpected }
+            return rule
+        }
+        let first = try await login("fixture")
+        guard let draft = PolicyDraft(handler.catalog, activity: first), draft.range == .exact,
+              draft.username == "fixture", draft.host == fingerprint(hostKey),
+              let scope = draft.scope, scope == first.applicationRule?.scope else {
+            emit("FAIL terminal scope: " + (first.scope.restrictionReason ?? "no matching draft"))
+            throw Failure.unexpected
+        }
+        let saved = ApplicationRule(application: draft.app, name: draft.name, scope: scope, keyName: key.name,
+                                    decision: .fiveMinutes, notices: .first)
+        try await handler.editRule(saved, in: draft.catalog, remove: false)
+        let current = PolicyDraft(handler.catalog, activity: first)
+        guard current?.decision == .fiveMinutes, current?.notices == .first else { throw Failure.unexpected }
+        _ = try await login("fixture")
+        _ = try await login("fixture")
+        guard handler.reuses == 1, handler.grants[first.scope]?.uses == 2 else { throw Failure.unexpected }
+        let other = try await login("another")
+        let restricted = try await login("fixture", valid: false)
+        guard other.scope != first.scope, handler.reuses == 1, restricted.scope.restriction == .target(.invalidBinding),
+              PolicyDraft(handler.catalog, activity: restricted) == nil,
+              restricted.managementKey == draft.key, restricted.application == draft.app else { throw Failure.unexpected }
+        let runtime = Runtime(vault: vault, handler: handler, certificates: CertificateStore(testCertificates: []))
+        for (index, item) in [first, restricted].enumerated() {
+            let view = NSHostingView(rootView: ActivityAuthorization(runtime: runtime, rule: item))
+            let window = NSWindow(contentRect: NSRect(origin: .zero, size: view.fittingSize),
+                                  styleMask: [.titled], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            window.contentView = view
+            view.wantsLayer = true
+            try await Task.sleep(for: .milliseconds(150))
+            view.layoutSubtreeIfNeeded()
+            view.displayIfNeeded()
+            guard let image = view.bitmapImageRepForCachingDisplay(in: view.bounds), let layer = view.layer,
+                  let context = NSGraphicsContext(bitmapImageRep: image)?.cgContext else { throw Failure.unexpected }
+            if view.isFlipped {
+                context.translateBy(x: 0, y: view.bounds.height)
+                context.scaleBy(x: 1, y: -1)
+            }
+            layer.render(in: context)
+            guard let png = image.representation(using: .png, properties: [:]), png.count > 5000 else {
+                throw Failure.unexpected
+            }
+            emit("VIEW\t\(26 + index)\t\(png.base64EncodedString())")
+        }
+        handler.revoke(first.scope)
+        guard handler.activeGrants.isEmpty, handler.catalog.rule(draft.app, scope) == saved else { throw Failure.unexpected }
+        let previous = handler.confirmations
+        _ = try await login("fixture")
+        guard handler.confirmations == previous + 1, handler.grants[first.scope]?.uses == 1,
+              let event = handler.activity.first else { throw Failure.unexpected }
+        runtime.navigation.activityEvent = event
+        guard !runtime.canNavigate else { throw Failure.unexpected }
+        runtime.lock()
+        guard runtime.navigation.activityEvent == nil, handler.activity.isEmpty,
+              handler.activeGrants.isEmpty, runtime.canNavigate else { throw Failure.unexpected }
+        emit("PASS signed terminal binding, quick rule, reuse, separate user, restricted proof, revocation and lock")
     }
 
     /// Only test data is injected. Do not install a login item, start Runtime or show any windows.
@@ -301,16 +405,37 @@ import SSHProtocolKit
         try await empty.vault.perform(.initialize(UUID().uuidString))
         guard empty.handler.policyUnavailable, empty.vault.snapshot.hasHeader,
               empty.vault.snapshot.entries.isEmpty else { throw Failure.unexpected }
+        // Render multiple rows without changing the local vault or its signing policy.
+        try await repo.disable(remote)
+        for name in ["Server 10", "Server 2"] {
+            try await repo.create(master, expected: header, name: name, note: "", secretNote: "", algorithm: .ed25519)
+        }
+        let library = Runtime(vault: VaultStore(storage: copy),
+                              handler: AuthenticationHandler(settingsStore: .init(), policyStorage: PolicyMemory()),
+                              certificates: CertificateStore(testCertificates: []))
+        await library.vault.reloadSecrets()
+        let entries = library.vault.snapshot.entries
+        guard KeyLibraryView.results(in: entries, search: " server ").map({ $0.secret.name }) == ["Server 2", "Server 10"],
+              KeyLibraryView.results(in: entries, search: remote.fingerprint).map(\.id) == [remote.id],
+              KeyLibraryView.results(in: entries, search: "no-such-key").isEmpty else { throw Failure.unexpected }
         let navigation = runtime.navigation
         let pages: [WorkspacePage] = [.key(key.id), .authorization, .settings, .activity, .integrations,
                                       .hardware, .key(key.id), .authorization, .key(key.id), .about, .library,
                                       .library, .library, .authorization, .authorization, .authorization,
-                                      .authorization, .authorization, .authorization]
+                                      .authorization, .authorization, .authorization, .library, .library, .library]
         guard let entry = vault.snapshot.entries.first else {
             throw Failure.unexpected
         }
         navigation.reconcile(vault.snapshot.entries)
-        guard navigation.page == .key(key.id) else { throw Failure.unexpected }
+        guard navigation.page == .library else { throw Failure.unexpected }
+        navigation.search = key.name
+        navigation.page = .key(key.id)
+        navigation.reconcile(entries)
+        guard navigation.page == .key(key.id), navigation.sidebarPage == .library else { throw Failure.unexpected }
+        navigation.reconcile(entries.filter { $0.id != key.id })
+        guard navigation.page == .library, navigation.search == key.name else { throw Failure.unexpected }
+        navigation.page = .key(key.id)
+        emit("PASS library search, natural order, detail selection and return after removal")
         navigation.create(in: vault)
         guard case .vault(.create) = navigation.editor, !runtime.canNavigate else { throw Failure.unexpected }
         let editorID = navigation.editID
@@ -353,7 +478,7 @@ import SSHProtocolKit
         guard manager.activeGrants.count == 1 else { throw Failure.unexpected }
         var snapshots = Set<Data>()
         for (tab, page) in pages.enumerated() {
-            let scenario = (11...12).contains(tab) ? empty : runtime
+            let scenario = tab >= 19 ? library : ((11...12).contains(tab) ? empty : runtime)
             let navigation = scenario.navigation
             navigation.page = page
             switch tab {
@@ -368,6 +493,7 @@ import SSHProtocolKit
             case 16: navigation.authorizationTab = .global
             case 17: navigation.editor = .group(GroupEdit(catalog: manager.catalog, group: manager.catalog.groups.first, local: false))
             case 18: navigation.editor = .rule(PolicyDraft(manager.catalog, app: saved.application, name: "Terminal"))
+            case 21: navigation.search = "no-such-key"
             default: navigation.editor = nil
             }
             var prompt: Task<String, any Error>?
@@ -378,7 +504,7 @@ import SSHProtocolKit
             }
             defer { prompt?.cancel() }
             let rect = switch tab {
-            case 8, 12, 13: NSRect(x: 0, y: 0, width: 820, height: 540)
+            case 8, 12, 13, 20: NSRect(x: 0, y: 0, width: 820, height: 540)
             case 10: NSRect(x: 0, y: 0, width: 600, height: 390)
             default: NSRect(x: 0, y: 0, width: 1000, height: 690)
             }
@@ -421,7 +547,9 @@ import SSHProtocolKit
                 emit("FAIL unchanged workspace page \(tab)")
                 throw Failure.unexpected
             }
-            emit("VIEW\t\(tab >= 13 ? tab + 3 : tab)\t\(png.base64EncodedString())")
+            // Approval snapshots use indices 13–15 and 22.
+            let index = tab >= 19 ? tab + 4 : (tab >= 13 ? tab + 3 : tab)
+            emit("VIEW\t\(index)\t\(png.base64EncodedString())")
         }
         emit("PASS workspace navigation, \(pages.count) off-screen views including password and empty library")
         let ids = Set(manager.catalog.pending.map(\.id))

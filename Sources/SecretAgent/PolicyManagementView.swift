@@ -31,13 +31,13 @@ extension Runtime {
 
     func groupTitle(_ id: UUID) -> String {
         let group = handler.catalog.groups.first { $0.id == id }
-        let label = group.map { vault.groupNames[$0.head] ?? String(localized: .manageGroupLocked) }
-        return (label ?? String(localized: .manageGroupDeleted)) + " · " + id.uuidString.prefix(8)
+        let label = group.map { vault.groupNames[$0.head] ?? String(appLocalized: .manageGroupLocked) }
+        return (label ?? String(appLocalized: .manageGroupDeleted)) + " · " + id.uuidString.prefix(8)
     }
 
     func scopeTitle(_ scope: PolicyScope) -> String {
         switch scope {
-        case .all: String(localized: .approvalAll)
+        case .all: String(appLocalized: .approvalAll)
         case .group(let id, _): groupTitle(id)
         case .key(let key, _): keyTitle(key)
         case .exact(let key, let target): keyTitle(key) + " · " + target.title
@@ -59,16 +59,26 @@ extension PolicyTarget {
 }
 
 extension PolicyOperation {
-    var title: String { self == .login ? String(localized: .approvalLogin) : String(localized: .approvalSignature) }
+    var title: String { self == .login ? String(appLocalized: .approvalLogin) : String(appLocalized: .approvalSignature) }
 }
 
-extension PolicyDecision {
-    var title: String {
-        switch self {
-        case .deny: String(localized: .policyDeny)
-        case .ask: String(localized: .policyAsk)
-        default: String(localized: .policyMinutes(minutes: rawValue))
-        }
+private struct GrantUsage: View {
+    let grant: AuthenticationHandler.Grant
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { timeline in
+            if let seconds = grant.remaining {
+                if seconds >= 3600 {
+                    let end = timeline.date.addingTimeInterval(Double(seconds))
+                    let until = String(appLocalized: .policyUntil(time: end.formatted(date: .abbreviated, time: .shortened)))
+                    Text(until + " · " + String(appLocalized: .grantUses(uses: grant.uses)))
+                } else {
+                    Text(.grantUsage(seconds: seconds, uses: grant.uses))
+                }
+            } else {
+                Text(PolicyDecision.forever.title + " · " + String(appLocalized: .grantUses(uses: grant.uses)))
+            }
+        }.monospacedDigit()
     }
 }
 
@@ -76,10 +86,10 @@ extension ResolvedPolicy {
     var title: String {
         switch self {
         case .matched(let decision): decision.title
-        case .chooseUpTo(let limit): String(localized: .approvalFirst) + " ≤ " + limit.title
-        case .unmatched: String(localized: .manageNoRule)
-        case .singleRequest: String(localized: .approvalOnceDuration)
-        case .unavailable: String(localized: .policyUnavailableTitle)
+        case .chooseUpTo(let limit): String(appLocalized: .approvalFirst) + " ≤ " + limit.title
+        case .unmatched: String(appLocalized: .manageNoRule)
+        case .singleRequest: String(appLocalized: .approvalOnceDuration)
+        case .unavailable: String(appLocalized: .policyUnavailableTitle)
         }
     }
 }
@@ -88,14 +98,14 @@ struct HardwareRequirementLabel: View {
     let secret: AnySecret
     var title: String {
         switch secret.authenticationRequirement {
-        case .biometryCurrent: String(localized: .manageTouch)
-        case .presenceRequired: String(localized: .managePresence)
-        case .notRequiredAfterFirstUnlock, .notRequiredWhileUnlocked: String(localized: .manageNoPresence)
-        case .unknown: String(localized: .manageUnknown)
+        case .biometryCurrent: String(appLocalized: .manageTouch)
+        case .presenceRequired: String(appLocalized: .managePresence)
+        case .notRequiredAfterFirstUnlock, .notRequiredWhileUnlocked: String(appLocalized: .manageNoPresence)
+        case .unknown: String(appLocalized: .manageUnknown)
         }
     }
     var body: some View {
-        Label(String(localized: .manageHardware) + " · " + title, systemImage: "cpu")
+        Label(String(appLocalized: .manageHardware) + " · " + title, systemImage: "cpu")
             .font(.callout).foregroundStyle(.secondary)
     }
 }
@@ -131,13 +141,13 @@ struct AuthorizationBrowser: View {
                 Text(.manageByKey).tag(AuthorizationTab.key)
                 Text(.manageGlobal).tag(AuthorizationTab.global)
                 Text(.manageGroups).tag(AuthorizationTab.groups)
-                Text(String(localized: .managePending) + " \(catalog.pending.count)").tag(AuthorizationTab.changes)
+                Text(String(appLocalized: .managePending) + " \(catalog.pending.count)").tag(AuthorizationTab.changes)
             }.labelsHidden().pickerStyle(.segmented)
             if navigation.authorizationTab != .changes {
                 HStack {
                     Button(.manageAdd, systemImage: "plus.app") { selecting = true }
                     Spacer()
-                    Button(String(localized: .manageChanges) + " (\(catalog.pending.count))") {
+                    Button(String(appLocalized: .manageChanges) + " (\(catalog.pending.count))") {
                         navigation.authorizationTab = .changes
                     }.disabled(catalog.pending.isEmpty)
                 }
@@ -229,7 +239,9 @@ struct AuthorizationBrowser: View {
                 }
             }
             if let key = navigation.authorizationKey {
-                ForEach(apps, id: \.self) { app in
+                // A request may have taken the user directly to this key.
+                let ordered = apps.filter { $0 == navigation.authorizationApp } + apps.filter { $0 != navigation.authorizationApp }
+                ForEach(ordered, id: \.self) { app in
                     EffectiveKeySection(runtime: runtime, catalog: catalog, key: key, app: app, byApp: false)
                 }
                 active(grants.filter { $0.rule.applicationRule?.scope.key == key })
@@ -240,20 +252,18 @@ struct AuthorizationBrowser: View {
     private func active(_ list: [AuthenticationHandler.Grant]) -> some View {
         Section(.policyActive) {
             if list.isEmpty { Text(.policyEmpty).foregroundStyle(.secondary) }
-            ForEach(list.sorted { $0.remaining < $1.remaining }) { grant in
+            ForEach(list.sorted { ($0.remaining ?? .max) < ($1.remaining ?? .max) }) { grant in
                 HStack {
                     RuleLabel(rule: grant.rule)
                     Spacer()
                     VStack(alignment: .trailing) {
-                        TimelineView(.periodic(from: .now, by: 1)) { _ in
-                            Text(.grantUsage(seconds: grant.remaining, uses: grant.uses)).monospacedDigit()
-                        }
+                        GrantUsage(grant: grant)
                         if grant.needsUnlock { Text(.approvalRestoring).font(.caption) }
                         if let last = grant.lastUse { Text(last, style: .time).foregroundStyle(.secondary) }
                     }
                     Button(.grantRevoke) { runtime.handler.revoke(grant.rule.scope) }
                 }
-                DisclosureGroup(String(localized: .approvalSource)) {
+                DisclosureGroup(String(appLocalized: .approvalSource)) {
                     ForEach(Array(grant.rule.scope.executableChain.enumerated()), id: \.offset) { _, path in
                         Text(verbatim: path).font(.caption).textSelection(.enabled)
                     }
@@ -279,7 +289,7 @@ private struct EffectiveKeySection: View {
                 Section(title + " · " + op.title) {
                     HStack {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(String(localized: .manageEffective) + " · " + result.policy.title).font(.headline)
+                            Text(String(appLocalized: .manageEffective) + " · " + result.policy.title).font(.headline)
                             if result.limited { Text(.approvalRetained).foregroundStyle(.orange) }
                             Text(verbatim: result.sources.map { runtime.scopeTitle($0.scope) }.sorted().joined(separator: " · "))
                                 .foregroundStyle(.secondary)
@@ -316,9 +326,9 @@ private struct PolicyRow: View {
         VStack(alignment: .leading, spacing: 6) {
             if case .exact(let reference, let target) = rule.scope {
                 let actual = catalog.exact(rule.application, key: reference, target: target)
-                Text(String(localized: .manageExact) + " · " + actual.policy.title).font(.headline)
+                Text(String(appLocalized: .manageExact) + " · " + actual.policy.title).font(.headline)
             } else if key != nil {
-                Text(rule.scope.key == nil ? String(localized: .manageInherited) : String(localized: .manageDirect))
+                Text(rule.scope.key == nil ? String(appLocalized: .manageInherited) : String(appLocalized: .manageDirect))
                     .font(.caption).foregroundStyle(.secondary)
             }
             Text(verbatim: runtime.scopeTitle(rule.scope)).textSelection(.enabled)
@@ -351,6 +361,7 @@ struct PolicyDraft {
     let name: String
     let url: URL?
     let fixed: PolicyScope?
+    private(set) var activity: AuthorizationRule?
     var operation: PolicyOperation = .login
     var range: ApprovalRange = .key
     var key: PolicyKey?
@@ -379,6 +390,38 @@ struct PolicyDraft {
         decision = rule.decision
         notices = rule.notices
         key = rule.scope.key
+    }
+
+    init?(_ catalog: AuthorizationCatalog, activity: AuthorizationRule) {
+        guard activity.canSave, let rule = activity.applicationRule,
+              case .exact(let key, let target) = rule.scope, target.isValid else { return nil }
+        self.init(catalog, app: rule.application, name: activity.app, key: key)
+        self.activity = activity
+        operation = target.operation
+        range = .exact
+        switch target {
+        case .login(let user, let fingerprint):
+            username = user
+            host = fingerprint
+        case .signature(let value): namespace = value
+        }
+        selectPolicy()
+    }
+
+    // Start from the current policy, never a decision recorded at signing time.
+    mutating func selectPolicy() {
+        if let scope, let saved = catalog.rule(app, scope) {
+            decision = saved.decision
+            notices = saved.notices
+        } else if activity != nil, range == .exact, let key {
+            let current = catalog.exact(app, key: key, target: exactTarget)
+            if case .matched(let value) = current.policy { decision = value }
+            else { decision = .ask }
+            notices = current.notices ?? .summary
+        } else {
+            decision = .ask
+            notices = .summary
+        }
     }
 
     var exactTarget: PolicyTarget {
@@ -411,64 +454,128 @@ struct ManagedRuleEditor: View {
     @State private var failure: String?
     @State private var deleting = false
     private var existing: ApplicationRule? { draft.scope.flatMap { draft.catalog.rule(draft.app, $0) } }
+    private var removeTitle: LocalizedStringResource { draft.activity == nil ? .policyRemoveReset : .policyRemove }
+    private var rangeTitle: String {
+        if case .group(let id) = draft.range { return runtime.groupTitle(id) }
+        return draft.range.displayName
+    }
 
     var body: some View {
         WorkspaceForm {
-            WorkspaceHeading(icon: "checkmark.shield", title: String(localized: .policyEdit), subtitle: draft.name)
-            Section(.policyScope) {
-                LabeledContent(String(localized: .policyApp), value: draft.app.title).textSelection(.enabled)
-                if draft.fixed == nil {
-                    controls
-                } else if let scope = draft.scope {
-                    LabeledContent(String(localized: .manageOperation), value: draft.operation.title)
-                    Text(verbatim: runtime.scopeTitle(scope)).textSelection(.enabled)
-                }
-                if let existing {
-                    LabeledContent(String(localized: .policyOriginal), value: existing.decision.title + " · " + existing.notices.title)
-                }
+            if let activity = draft.activity, let key = draft.key {
+                activitySummary(activity, key: key)
+            } else {
+                WorkspaceHeading(icon: "checkmark.shield", title: String(appLocalized: .policyEdit), subtitle: draft.name)
+                ruleDetails
             }
-            Section(.policyTitle) {
-                Picker(.policyDuration, selection: $draft.decision) {
-                    ForEach(PolicyDecision.allCases, id: \.self) { value in Text(value.title).tag(value) }
-                }
-                if draft.decision != .deny {
-                    Picker(.noticeSuccess, selection: $draft.notices) {
-                        ForEach(NoticeMode.allCases, id: \.self) { Text($0.title).tag($0) }
-                    }
-                }
-                Text(.manageSaveHelp).foregroundStyle(.secondary)
-            }
-            if let scope = draft.scope { impact(scope) }
+            policyControls
+            if let scope = draft.scope, draft.activity == nil || draft.range != .exact { impact(scope) }
             if draft.invalidTarget {
-                Text(draft.operation == .login ? String(localized: .manageLoginFormat) : String(localized: .manageNamespaceFormat))
+                Text(draft.operation == .login ? String(appLocalized: .manageLoginFormat) : String(appLocalized: .manageNamespaceFormat))
                     .foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             }
             if let failure { Text(failure).foregroundStyle(.red) }
         }
         .onAppear {
             if draft.key == nil { draft.key = runtime.managedKeys.first?.id }
-            if draft.fixed == nil, let existing {
-                draft.decision = existing.decision
-                draft.notices = existing.notices
-            }
+            if draft.fixed == nil, existing != nil { draft.selectPolicy() }
         }
         .onChange(of: draft.scope) { _, _ in
             guard draft.fixed == nil else { return }
-            draft.decision = existing?.decision ?? .ask
-            draft.notices = existing?.notices ?? .summary
+            draft.selectPolicy()
         }
-        .safeAreaInset(edge: .bottom) {
-            HStack {
-                if existing != nil { Button(.policyRemoveReset, role: .destructive) { deleting = true } }
-                Spacer()
-                Button(.editCancelButton) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(.verifySave) { save(false) }.buttonStyle(.borderedProminent).disabled(draft.scope == nil || draft.invalidTarget)
-            }.padding().background(.bar)
+        .safeAreaInset(edge: .bottom) { actions }
+        .confirmationDialog(String(appLocalized: .manageConfirmDelete), isPresented: $deleting) {
+            Button(removeTitle, role: .destructive) { save(true) }
         }
-        .confirmationDialog(String(localized: .manageConfirmDelete), isPresented: $deleting) {
-            Button(.policyRemoveReset, role: .destructive) { save(true) }
-        }
+        .interactiveDismissDisabled(saving)
         .disabled(saving)
+    }
+
+    @ViewBuilder private func activitySummary(_ activity: AuthorizationRule, key: PolicyKey) -> some View {
+        let effective = runtime.handler.catalog.exact(draft.app, key: key, target: draft.exactTarget)
+        Section(.policyEdit) {
+            RuleLabel(rule: activity)
+            LabeledContent(String(appLocalized: .manageEffective), value: effective.policy.title)
+            if effective.limited { Text(.approvalRetained).foregroundStyle(.orange) }
+            if let grant = runtime.handler.grants[activity.scope], grant.uses > 0 {
+                HStack {
+                    GrantUsage(grant: grant)
+                    Spacer()
+                    Button(.grantRevoke, role: .destructive) { runtime.handler.revoke(activity.scope) }
+                }
+            }
+        }
+    }
+
+    private var ruleDetails: some View {
+        Section(.policyScope) {
+            LabeledContent(String(appLocalized: .policyApp), value: draft.app.title).textSelection(.enabled)
+            if draft.fixed == nil {
+                controls
+            } else if let scope = draft.scope {
+                LabeledContent(String(appLocalized: .manageOperation), value: draft.operation.title)
+                Text(verbatim: runtime.scopeTitle(scope)).textSelection(.enabled)
+            }
+            if let existing {
+                LabeledContent(String(appLocalized: .policyOriginal), value: existing.decision.title + " · " + existing.notices.title)
+            }
+        }
+    }
+
+    private var policyControls: some View {
+        Section(.policyTitle) {
+            Picker(.policyDuration, selection: $draft.decision) {
+                ForEach(PolicyDecision.allCases, id: \.self) { value in Text(value.title).tag(value) }
+            }
+            if draft.activity != nil {
+                DisclosureGroup {
+                    rangePicker
+                    noticesPicker
+                } label: {
+                    LabeledContent(String(appLocalized: .createSecretAdvancedLabel), value: rangeTitle)
+                }
+                if draft.range != .exact, existing != nil {
+                    Text(.approvalOverride).foregroundStyle(.orange)
+                }
+            } else {
+                noticesPicker
+            }
+            if draft.decision == .forever {
+                Text(.policyForeverHelp).foregroundStyle(.secondary)
+            }
+            Text(.manageSaveHelp).foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder private var noticesPicker: some View {
+        if draft.decision != .deny {
+            Picker(.noticeSuccess, selection: $draft.notices) {
+                ForEach(NoticeMode.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+        }
+    }
+
+    private var actions: some View {
+        HStack {
+            if existing != nil { Button(removeTitle, role: .destructive) { deleting = true } }
+            Spacer()
+            Button(.editCancelButton) { dismiss() }.keyboardShortcut(.cancelAction)
+            Button(.verifySave) { save(false) }.buttonStyle(.borderedProminent).disabled(draft.scope == nil || draft.invalidTarget)
+        }.padding().background(.bar)
+    }
+
+    private var rangePicker: some View {
+        Picker(.approvalRange, selection: $draft.range) {
+            Text(.approvalExact).tag(ApprovalRange.exact)
+            Text(.approvalKey).tag(ApprovalRange.key)
+            ForEach(draft.catalog.groups.filter { group in
+                group.fork == nil && (draft.activity == nil || draft.key.map(group.members.contains) == true)
+            }) { group in
+                Text(runtime.groupTitle(group.id)).tag(ApprovalRange.group(group.id))
+            }
+            Text(.approvalAll).tag(ApprovalRange.all)
+        }
     }
 
     @ViewBuilder private var controls: some View {
@@ -476,14 +583,7 @@ struct ManagedRuleEditor: View {
             Text(.approvalLogin).tag(PolicyOperation.login)
             Text(.approvalSignature).tag(PolicyOperation.signature)
         }
-        Picker(.approvalRange, selection: $draft.range) {
-            Text(.approvalExact).tag(ApprovalRange.exact)
-            Text(.approvalKey).tag(ApprovalRange.key)
-            ForEach(draft.catalog.groups.filter { $0.fork == nil }) { group in
-                Text(runtime.groupTitle(group.id)).tag(ApprovalRange.group(group.id))
-            }
-            Text(.approvalAll).tag(ApprovalRange.all)
-        }
+        rangePicker
         if draft.range == .key || draft.range == .exact {
             if runtime.managedKeys.isEmpty { Text(.manageEmpty) }
             else {
@@ -494,9 +594,9 @@ struct ManagedRuleEditor: View {
         }
         if draft.range == .exact {
             if draft.operation == .login {
-                TextField(String(localized: .manageUser), text: $draft.username)
-                TextField(String(localized: .manageHost), text: $draft.host, prompt: Text("SHA256:…"))
-            } else { TextField(String(localized: .manageNamespace), text: $draft.namespace) }
+                TextField(String(appLocalized: .manageUser), text: $draft.username)
+                TextField(String(appLocalized: .manageHost), text: $draft.host, prompt: Text("SHA256:…"))
+            } else { TextField(String(appLocalized: .manageNamespace), text: $draft.namespace) }
         }
     }
 

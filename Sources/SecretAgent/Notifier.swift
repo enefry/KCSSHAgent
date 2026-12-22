@@ -1,4 +1,5 @@
 import Foundation
+import SecretKit
 import UserNotifications
 import SecretAgentKit
 import Observation
@@ -53,7 +54,7 @@ import Observation
             guard settings.authorizationStatus == .authorized, generation == id else { return }
             let content = UNMutableNotificationContent()
             content.title = "KCSSH"
-            content.body = String(localized: .notificationCount(count: count))
+            content.body = String(appLocalized: .notificationCount(count: count))
             let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
             do {
                 try await center.add(request)

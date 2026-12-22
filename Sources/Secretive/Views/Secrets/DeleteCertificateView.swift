@@ -1,4 +1,5 @@
 import SwiftUI
+import SecretKit
 import CertificateKit
 import SSHProtocolKit
 
@@ -22,7 +23,7 @@ struct DeleteCertificateConfirmationModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .confirmationDialog(
-                String(localized: .deleteConfirmationTitle(name: certificate.name)),
+                String(appLocalized: .deleteConfirmationTitle(name: certificate.name)),
                 isPresented: isPresented,
                 titleVisibility: .visible,
                 actions: {

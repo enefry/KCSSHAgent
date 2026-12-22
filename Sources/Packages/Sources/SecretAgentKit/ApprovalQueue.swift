@@ -7,15 +7,15 @@ public enum ApprovalRange: Hashable, Sendable {
 
     public var displayName: String {
         switch self {
-        case .exact: String(localized: .approvalExact)
-        case .key: String(localized: .approvalKey)
-        case .group(let id): String(localized: .approvalGroup) + " · " + id.uuidString
-        case .all: String(localized: .approvalAll)
+        case .exact: String(appLocalized: .approvalExact)
+        case .key: String(appLocalized: .approvalKey)
+        case .group(let id): String(appLocalized: .approvalGroup) + " · " + id.uuidString
+        case .all: String(appLocalized: .approvalAll)
         }
     }
 
     public func ruleTitle(minutes: Int) -> String {
-        let duration = minutes == 0 ? String(localized: .approvalEvery) : String(localized: .policyMinutes(minutes: minutes))
+        let duration = minutes == 0 ? String(appLocalized: .approvalEvery) : (PolicyDecision(rawValue: minutes) ?? .deny).title
         return displayName + " · " + duration
     }
 
@@ -89,7 +89,7 @@ struct ReassessApproval: Error {}
         let minutes: Int
         var restoringGrant: UUID?
         var providerRecovery = false
-        var maximum = 60
+        var maximum = PolicyDecision.forever.rawValue
         var sources: [ApprovalRange] = []
         var matchedMinutes: Int?
         var locallyLimited = false

@@ -123,7 +123,9 @@
 
 ### 未匹配规则时的首次审批
 
-**跨应用记住上次选择的时长。** 对未匹配规则且可限时授权的请求，预选用户上次选择的时长。可选仅本次、1、5、15、30、60 分钟。已有规则优先，受限请求始终只能单次批准。
+**跨应用记住上次选择的时长。** 对未匹配规则且可限时授权的请求，预选用户上次选择的时长。可选仅本次、1、5、15、30、60 分钟、一天、一周、一个月或永远。已有规则优先，受限请求始终只能单次批准。
+
+从首次签名成功时起，一天计 24 小时，一周计 7 天，一个月按本地公历加一个月，次月没有对应日期时取月末。选择「永远」不设到期时间，仍限当前精确目标。撤销、手动锁定、退出应用或会话失活都会清除当前授权。只有勾选「记住规则」才会保存规则，再次使用时仍需认证。
 
 **时长偏好不授予权限。** 例如，在 VS Code 选择 15 分钟后，Terminal 的下一次无规则请求预选 15 分钟，仍需独立确认。「记住规则」默认不勾选。
 
@@ -491,7 +493,7 @@
 ### 验证入口
 
 - [`Sources/Packages/Tests/SecretAgentKitTests/ScopedAuthorizationTests.swift`](../Sources/Packages/Tests/SecretAgentKitTests/ScopedAuthorizationTests.swift) 已有来源、目标、并发、取消、过期与策略回滚用例。复用 [`IsolatedStorage.swift`](../Sources/Packages/Tests/SecretAgentKitTests/IsolatedStorage.swift) 模拟保存失败、写入中断与损坏拒绝加载。沿用 `VaultSigningTests` 检查密码缓存及签名交付。
-- 根目录 [`Package.swift`](../Package.swift) 没有 `SecretAgentKitTests`。授权验证需覆盖 `Sources/Packages/Package.swift` 对应的测试，以及 `Sources/Secretive.xcodeproj` 的 `PackageTests`。按仓库约定复用 `.noindex/DerivedData` 与已有 SwiftPM 缓存。
+- 根目录 [`Package.swift`](../Package.swift) 没有 `SecretAgentKitTests`。授权验证需覆盖 `Sources/Packages/Package.swift` 对应的测试，以及 `Sources/KCSSH.xcodeproj` 的 `PackageTests`。按仓库约定复用 `.noindex/DerivedData` 与已有 SwiftPM 缓存。
 - 按 `docs/KCSSHAgent-Verification.md` 区分未签名编译、[`Scripts/verify_signed_agent.zsh`](../Scripts/verify_signed_agent.zsh) 的隔离签名检查与实际交互。先使用隔离数据。Touch ID、系统睡眠、快速用户切换及 Secure Enclave 行为需在对应设备验证。
 - 扩展 [`VaultKitTests/RecordTests.swift`](../Sources/Packages/Tests/VaultKitTests/RecordTests.swift) 的 `twoIndependentDevices` 场景。`TestStorage.receive` 目前只复制三个原有集合，须同步新增集合，支持按组选择性、乱序和重复投递。检查快照先于密钥到达、跳版、双端离线冲突、同名重建与单组超限，检查新集合的同步标志与服务隔离。再用两台 Mac 验证真实同步。内存测试和双机实测分别报告。
 

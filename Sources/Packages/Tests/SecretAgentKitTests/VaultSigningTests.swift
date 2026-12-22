@@ -7,6 +7,7 @@ import LocalAuthentication
 import SSHProtocolKit
 @testable import VaultKit
 @testable import SecretAgentKit
+@testable import SSHClient
 
 @Suite @MainActor struct VaultSigningTests {
     @Test(arguments: [false, true])
@@ -262,7 +263,7 @@ extension VaultSigningTests {
 
 extension VaultSigningTests {
     /// System OpenSSH talks to a private test socket. No account, network, or production Keychain is used.
-    private func withLocalAgent(name: String, algorithm: VaultAlgorithm,
+    private func withLocalAgent(name: String, algorithm: VaultAlgorithm, login: Bool = false,
                                 run: (Client, VaultSecret) async throws -> Void) async throws {
         let directory = try makeDirectory(name)
         let manager = FileManager.default
@@ -297,7 +298,12 @@ extension VaultSigningTests {
         try await run(Client(directory: directory, socket: socket), key)
         #expect(handler.uses == 1)
         #expect(handler.confirmations == 1)
-        #expect(handler.activity.first?.rule.scope.operation == "SSHSIG · git")
+        let scope = try #require(handler.activity.first?.rule.scope)
+        if login {
+            #expect(scope.operation.hasPrefix("SSH fixture @ SHA256:"))
+            // A SwiftPM test runner is not a signed KCSSH application.
+            #expect(!scope.reusable)
+        } else { #expect(scope.operation == "SSHSIG · git") }
     }
 
     private struct Client {
@@ -331,6 +337,18 @@ extension VaultSigningTests {
             try #require(process.terminationStatus == 0, "\(diagnostics)")
             return String(decoding: stdout.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+    }
+
+    @Test func sshIdentityCanBeReusedAcrossHosts() throws {
+        let config = try #require(ClientConfiguration(socket: "/dir with spaces/agent", publicKey: "/keys/test.pub"))
+        #expect(config.sshIdentity == """
+            IdentityAgent "/dir with spaces/agent"
+            IdentityFile "/keys/test.pub"
+            IdentitiesOnly yes
+        """)
+        for host in ["work", "home"] {
+            #expect(config.ssh(host: host) == "Host \(host)\n" + config.sshIdentity)
         }
     }
 
@@ -547,5 +565,126 @@ extension VaultSigningTests {
                 #expect(PolicyRequest(item).target == nil && !AuthorizationScope(item).reusable)
             }
         }
+    }
+}
+
+extension VaultSigningTests {
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["KCSSH_TERMINAL_FIXTURE"] != nil))
+    func embeddedTerminalAgentLogin() async throws {
+        let fixture = try #require(ProcessInfo.processInfo.environment["KCSSH_TERMINAL_FIXTURE"])
+        try await withLocalAgent(name: "terminal", algorithm: .p384, login: true) { client, secret in
+            let agent = MacAgent(path: client.socket)
+            let keys = try await agent.identities()
+            let identity = try #require(keys.first)
+            #expect(identity.id == secret.fingerprint)
+            let peer = Process()
+            peer.executableURL = URL(fileURLWithPath: fixture)
+            peer.arguments = [identity.blob.base64EncodedString()]
+            let pipe = Pipe()
+            peer.standardOutput = pipe
+            try peer.run()
+            defer { if peer.isRunning { peer.terminate() } }
+            let info = String(decoding: pipe.fileHandleForReading.availableData, as: UTF8.self).split(whereSeparator: \.isWhitespace)
+            try #require(info.count == 2)
+            let host = String(info[1])
+            let server = Server(host: "127.0.0.1", port: try #require(Int(info[0])), user: "fixture")
+            let (bytes, sink) = AsyncStream<Data>.makeStream()
+            let transport = Transport(route: SSHRoute(target: server), output: { sink.yield($0) }) { _, hostKey in
+                guard fingerprint(hostKey) == host else { throw ClientError.hostChanged }
+                return .key(identity.blob) { try await agent.sign($0, key: identity.blob, proof: $1) }
+            }
+            defer { transport.stop() }
+            transport.start {
+                transport.resize(columns: 98, rows: 32)
+                transport.send(Data("测试\r".utf8))
+            } ended: { _ in sink.finish() }
+            var result = Data()
+            for await chunk in bytes { result.append(chunk) }
+            #expect(result == Data("ready:测试\r".utf8))
+        }
+    }
+}
+
+extension VaultSigningTests {
+    @Test func missingTerminalAgentOffersRestart() async throws {
+        let directory = try makeDirectory("absent")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let agent = MacAgent(path: directory.appending(path: "test.sock").path)
+        await #expect(throws: ClientError.agentNotListening) { try await agent.identities() }
+        await #expect(throws: ClientError.agent) { try await MacAgent(path: "").identities() }
+    }
+
+    @Test func terminalWaitsForStartingAgent() async throws {
+        let directory = try makeDirectory("startup")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let path = directory.appending(path: "test.sock").path
+        let listener = Task {
+            try await Task.sleep(for: .milliseconds(150))
+            let controller = try SocketController(path: path)
+            defer { withExtendedLifetime(controller) {} }
+            var sessions = controller.sessions.makeAsyncIterator()
+            let session = try #require(await sessions.next())
+            defer { session.close() }
+            var frames = session.frames.makeAsyncIterator()
+            let request = try #require(await frames.next())
+            #expect(request.data == Data([0, 0, 0, 1, 11]))
+            try await session.write(Data([0, 0, 0, 5, 12, 0, 0, 0, 0]))
+        }
+        defer { listener.cancel() }
+        let keys = try await MacAgent(path: path).identities()
+        #expect(keys.isEmpty)
+        try await listener.value
+    }
+
+    @Test func cancelledTerminalClosesPendingAgentRequest() async throws {
+        let directory = try makeDirectory("cancel")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let path = directory.appending(path: "test.sock").path
+        let controller = try SocketController(path: path)
+        let agent = MacAgent(path: path)
+        var failedEarly: Error?
+        let request = Task {
+            do { return try await agent.identities() }
+            catch {
+                failedEarly = error
+                throw error
+            }
+        }
+        defer { request.cancel() }
+        let accept = Task {
+            var sessions = controller.sessions.makeAsyncIterator()
+            return await sessions.next()
+        }
+        defer { accept.cancel() }
+        var accepted: SocketController.Session?
+        for _ in 0..<100 {
+            if let failedEarly { throw failedEarly }
+            try await Task.sleep(for: .milliseconds(20))
+            // Yield to see if accept completed
+            if let ready = await withTaskGroup(of: SocketController.Session??.self, returning: SocketController.Session??.self, body: { group in
+                group.addTask { await accept.value }
+                group.addTask { try? await Task.sleep(for: .milliseconds(5)); return nil }
+                let first = await group.next() ?? nil
+                group.cancelAll()
+                return first
+            }) {
+                accepted = ready
+                break
+            }
+        }
+        let session = try #require(accepted)
+        defer { session.close() }
+        var frames = session.frames.makeAsyncIterator()
+        _ = try #require(await frames.next())
+        var didClose = false
+        session.onClose = { didClose = true }
+        request.cancel()
+        for _ in 0..<50 {
+            if didClose { break }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(didClose)
+        session.close()
+        _ = try? await request.value
     }
 }

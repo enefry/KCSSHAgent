@@ -1,0 +1,2069 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		00AB81E664EE32CE048EE632 /* SecretiveCertificateParser.xpc in CopyFiles */ = {isa = PBXBuildFile; fileRef = 64D7D9E7AC7776FD120440AF /* SecretiveCertificateParser.xpc */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		0656A5424930E2922E318D45 /* XPCHostsfileReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7A50550744063F0D677BB0B /* XPCHostsfileReader.swift */; };
+		08950E1281631E04CDE9965A /* MenuBar.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 0E8CA42AAA7060CA1A195CAC /* MenuBar.xcassets */; };
+		0920D86F1345D702EF7E30DD /* EditSecretView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E385289D4F50C3D0259401EE /* EditSecretView.swift */; };
+		0D481E2A8EBCEE89432ACC5C /* CertificateListItemView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F444E8B68547F5173120F4A7 /* CertificateListItemView.swift */; };
+		0E7010BF659BF75997961F73 /* SignedChecks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A01D9A730B69463577961FA /* SignedChecks.swift */; };
+		0F3E80422FE042AFBDAF7FC8 /* SecretiveUpdater.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5709B8A5F3B7656889090C1B /* SecretiveUpdater.swift */; };
+		1736676E3C0223E4A3340551 /* Formatters in Frameworks */ = {isa = PBXBuildFile; productRef = 7E9F803B7C843A94E34EFB4C /* Formatters */; };
+		173D8977BA722026405964BD /* Brief in Frameworks */ = {isa = PBXBuildFile; productRef = DDC5972A1CEE52668893F240 /* Brief */; };
+		1F96BC9048875EF811F199B6 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 0FC2B27172458108DF00E150 /* InfoPlist.xcstrings */; };
+		266DCBF8D09F787473A984E6 /* SecretAgentInputParser.xpc in CopyFiles */ = {isa = PBXBuildFile; fileRef = B477D662250A3BBA7225E78E /* SecretAgentInputParser.xpc */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		26965A879F03811F1E386045 /* SecretAgentKit in Frameworks */ = {isa = PBXBuildFile; productRef = 9E506BA0F18176B6B25FFC57 /* SecretAgentKit */; };
+		2827D43F304674DC8958E72F /* AboutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8362D0691FF44C278593E5C /* AboutView.swift */; };
+		310A34F23BDDB57B5ADEF7AD /* XPCWrappers in Frameworks */ = {isa = PBXBuildFile; productRef = C22C83C682B820808682BC3A /* XPCWrappers */; };
+		31FDBCD26FDFEB4AB94DD12F /* KCSSHiOSApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E9B9B9E2DBFF6E298BC5D1E /* KCSSHiOSApp.swift */; };
+		354535ECF54576FD6D6EB91C /* Formatters in Frameworks */ = {isa = PBXBuildFile; productRef = 107389AA11B6DB1E8365E780 /* Formatters */; };
+		377208682E2446A5D6045923 /* SyncRound.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98AB9723A3B9A9A71739F92E /* SyncRound.swift */; };
+		3907E223BC6441A85FD9A05D /* CopyableView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5111DE9D672DBFEC80116142 /* CopyableView.swift */; };
+		436ABFD30245D42C4C879FA4 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE9FAC966A3DF6980AD38FFC /* main.swift */; };
+		54806C9C3360CBF4ED38BB69 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 959BAC46FFDFE7FF71CA50DA /* AppIcon.icon */; };
+		589CF75773A39AFA1A649F6E /* SSHProtocolKit in Frameworks */ = {isa = PBXBuildFile; productRef = 6D7E7BCA5E3A401A2C04E86B /* SSHProtocolKit */; };
+		5B1C16297C4D3DF13988CBA4 /* IntegrationsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 917FEFC1AA3C60D2379A4FA3 /* IntegrationsView.swift */; };
+		5E1948A30E37A87ACB8D66E4 /* SecretAgentHostsfileReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F77BC1838E982920E2FA309 /* SecretAgentHostsfileReader.swift */; };
+		5E9B3B6CDFAEAC01869E91D9 /* Common in Frameworks */ = {isa = PBXBuildFile; productRef = 235D75B209F57ED28E0DECA9 /* Common */; };
+		5F7EE59E76CA7AE9B2301201 /* SecretDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEB61928880666F32C34E219 /* SecretDetailView.swift */; };
+		5FFCA5F0B5437751503FA0AC /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 94A8CAF5F0BC8F9E1C8532CF /* InfoPlist.xcstrings */; };
+		61BF891034F15358DBC82C7F /* KeyLibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D959897277B463A05851D3D4 /* KeyLibraryView.swift */; };
+		66A4CC2B99E1B9FBD920BDD6 /* GroupManagementView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02C9A7185E29E9A8A59213E8 /* GroupManagementView.swift */; };
+		66AAA941B365A41234ADEA62 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA9BB40AD49F8D78FB555AFB /* main.swift */; };
+		66B8F2BD53A3A309861E3E94 /* VaultWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB60B8C0B24C6252BAB7B3FA /* VaultWindow.swift */; };
+		6B60426E7115FBFAD4B46B39 /* VaultEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E208173D6E1713C2D7E5652 /* VaultEditor.swift */; };
+		6BB93C465421CE38867F99F9 /* SSHClient in Frameworks */ = {isa = PBXBuildFile; productRef = 883DFF6AC06255472DEF380C /* SSHClient */; };
+		6E2C19A2A97156A4A4A7AD41 /* XPCWrappers in Frameworks */ = {isa = PBXBuildFile; productRef = 2785D2853F4E05E6A84DA989 /* XPCWrappers */; };
+		6F23EDE52D412C39990A3FC5 /* CertificateMigrator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C2A37A7AE4CC8896F410C5F /* CertificateMigrator.swift */; };
+		702B556DDFDDA7037A076738 /* SharedXPCServices in Frameworks */ = {isa = PBXBuildFile; productRef = CE47839B3B852008A4CEE50E /* SharedXPCServices */; };
+		735FBFBAD591AB62F2D8B884 /* GettingStartedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF1B512CE77D524F389EEE33 /* GettingStartedView.swift */; };
+		74CEB63395EC2C9AB2EAB067 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1FB35DFD04BB339ACB5CD87B /* ContentView.swift */; };
+		79171E5D1DD6A7EE14F03A87 /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31F46308E34035D0294514F0 /* App.swift */; };
+		793D0D1AFA995A2D9098E1E0 /* DeleteCertificateView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC77BED3D2FC35F9F915C8AF /* DeleteCertificateView.swift */; };
+		79B02D0ECA6D8BB504562C90 /* InternetAccessPolicy.plist in Resources */ = {isa = PBXBuildFile; fileRef = 9819F1B1375B4ECC55C144C4 /* InternetAccessPolicy.plist */; };
+		7B9DECAA971F86898C36DAAF /* SecureEnclaveSecretKit in Frameworks */ = {isa = PBXBuildFile; productRef = 68FC13DA99387885922EAE99 /* SecureEnclaveSecretKit */; };
+		7D524BC2EC81B6B670A0ECC7 /* SecretAgentKit in Frameworks */ = {isa = PBXBuildFile; productRef = E7E56D8C4C21CD9196BC362B /* SecretAgentKit */; };
+		83E40C545314B062EF048662 /* SettingsKit in Frameworks */ = {isa = PBXBuildFile; productRef = 4DA32011A387BB5E4AF4D9E3 /* SettingsKit */; };
+		89B7175E8F3F1F55596A5CCA /* SecretListItemView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 245002027E3157751BB884D3 /* SecretListItemView.swift */; };
+		89D38F4DF5118ED93746541A /* VaultKit in Frameworks */ = {isa = PBXBuildFile; productRef = 8CFD9CFC5A461945AF706167 /* VaultKit */; };
+		8BB4C8E89A54104DF3D464BA /* SyncCheckApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B16ABA8C2EB14B9F00E9D42 /* SyncCheckApp.swift */; };
+		8CA33D1E019FEB327F0F6A34 /* BoxBackgroundStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90677299E6A319BB9DFC9F22 /* BoxBackgroundStyle.swift */; };
+		8DC927141D42F14E4488AD13 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = C89E0273AC37598D09C92E91 /* main.swift */; };
+		918248CC99CA7BE27A1D9AE5 /* ApplicationDirectoryController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40DF113B56C057B50E74AEA4 /* ApplicationDirectoryController.swift */; };
+		9383B41DBE1C6A648D43FAEC /* StoreListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 811EDE301EAF854DF96F7453 /* StoreListView.swift */; };
+		94B53A6E2E88DA383DE48950 /* XPCWrappers in Frameworks */ = {isa = PBXBuildFile; productRef = F8C2E45F27649A3ABDB58DBF /* XPCWrappers */; };
+		953CD60D599A693FED85EA22 /* AgentStatusView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C168F6192F7DCF0BCEEAC5C8 /* AgentStatusView.swift */; };
+		967286BA4591C188BBB31196 /* ClientInstructions.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE6BDE1C8935D9FA68152087 /* ClientInstructions.swift */; };
+		96DA0D08434A621A9D380AF3 /* DeleteSecretView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 361CA2B616AC203958DAC49C /* DeleteSecretView.swift */; };
+		9905629BE887ADDA1E5ADC8F /* CreateSecretView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DE665534EAB1F1462BA2B17 /* CreateSecretView.swift */; };
+		A82A9D5A1DD3E5FC165D530F /* SecretKit in Frameworks */ = {isa = PBXBuildFile; productRef = 1A2AD1C4D9D5DBBDC94478BA /* SecretKit */; };
+		A85B8531576EC86DBAC3CE7C /* SetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0E0B58EC9B443C897596697 /* SetupView.swift */; };
+		A8F4A0BC5DF4E67C276D6C32 /* ToolConfigurationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44276C8F56705136940C9755 /* ToolConfigurationView.swift */; };
+		AC83B3D9496DCC6417347D36 /* SSHProtocolKit in Frameworks */ = {isa = PBXBuildFile; productRef = E398F44BCF2E98F87465D90F /* SSHProtocolKit */; };
+		AD261C24FECF8FB0F34BCFC9 /* Preview Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = BA7F3AC62DFD198DC950BC88 /* Preview Assets.xcassets */; };
+		B01AE07F4A5ECB9D97E3A2A3 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2C629F197441C51A098E908 /* SettingsView.swift */; };
+		B18879C4CCFB318140F363A0 /* SecretiveCertificateParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8B7917631BB14A1FE209A01 /* SecretiveCertificateParser.swift */; };
+		B8E06D906260A86C4EDF3B47 /* SSHClient in Frameworks */ = {isa = PBXBuildFile; productRef = 9BBC1E1E56DA771A807A87F3 /* SSHClient */; };
+		BB0A7986E6E3E6B3FEC6693C /* XPCInputParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38CE9E0FF5C01E056F1345A2 /* XPCInputParser.swift */; };
+		BB41699E1A0DBD3EA005B981 /* Brief in Frameworks */ = {isa = PBXBuildFile; productRef = 0F2E6E0D0AF6C4BD85624012 /* Brief */; };
+		BBEABD0B01F91C7D2F8B64A5 /* KCSSHLifecycle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C19BA76EDD8FFEB65EAC6F4 /* KCSSHLifecycle.swift */; };
+		BCE05DAC8AF00A785C513A83 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 47DBEE102BA7E59E7C8B328D /* Localizable.xcstrings */; };
+		BD7FE4208DB8F88D75D4D3A4 /* EditCertificateView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77441A7E889097B0014D36E9 /* EditCertificateView.swift */; };
+		BE0FD183286725927E9FD055 /* Instructions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20555C8070DC2A4DBC87BF8D /* Instructions.swift */; };
+		C2035E84D57A367061BB3731 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 959BAC46FFDFE7FF71CA50DA /* AppIcon.icon */; };
+		C38E3A971D344AFB1D44A421 /* SecretiveUpdater.xpc in CopyFiles */ = {isa = PBXBuildFile; fileRef = 9166A60B14734AFB6CE0F189 /* SecretiveUpdater.xpc */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		C414D891E00BC0302977095C /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0AE992C0349927E75F2573D7 /* main.swift */; };
+		C5ADAE38848FA9C36710878B /* XPCWrappers in Frameworks */ = {isa = PBXBuildFile; productRef = F9F6293A23FB9CF8B68F002D /* XPCWrappers */; };
+		CCE3C6FC0CD21E7EA51000D9 /* SecretAgentInputParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9348232B03221E8E6CA4854 /* SecretAgentInputParser.swift */; };
+		CD362E7DC670F49217125AA1 /* SecretAgentHostsfileReader.xpc in CopyFiles */ = {isa = PBXBuildFile; fileRef = 740162F8F703E18B596FA57A /* SecretAgentHostsfileReader.xpc */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		CE1A0AD059937800B6CC8C09 /* Formatters in Frameworks */ = {isa = PBXBuildFile; productRef = 663EE7330278975C7053C00E /* Formatters */; };
+		D3A58DECA6C4BC0C5CE392EA /* InternetAccessPolicy.plist in Resources */ = {isa = PBXBuildFile; fileRef = 1C0571E10339197249A12874 /* InternetAccessPolicy.plist */; };
+		D5F59A0888A8B7E2DAC4A04F /* Notifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = 688888884010BFF1439E0E64 /* Notifier.swift */; };
+		DA416D481D55184A9E7B61A6 /* AuthorizationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55523168D27E577CD1F920A7 /* AuthorizationView.swift */; };
+		DE37BDE350F39406D3D48FE8 /* KeyDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D379CB1B2952FD7CDB470044 /* KeyDetailView.swift */; };
+		E98DFFC41A12BED9B2A1B58D /* ConfigurationItemView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B24400479B51B58A0CD46AE3 /* ConfigurationItemView.swift */; };
+		F05CEA90893CEF2962EFC524 /* SecretKit in Frameworks */ = {isa = PBXBuildFile; productRef = 894C3FA90CED685E8153605A /* SecretKit */; };
+		F1F2686BDE918BED636A6C6C /* PolicyManagementView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCAD63E75DF47FCC8784129C /* PolicyManagementView.swift */; };
+		F466A42A5C67460A46FFF739 /* ErrorStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = D866774B1B8FBFB412538F18 /* ErrorStyle.swift */; };
+		F8940CC8C67B4D8660AAB3BC /* PendingRequestsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48DD1993DFE00131207203FD /* PendingRequestsView.swift */; };
+		F8B1701812C68127C9D9650D /* VaultKit in Frameworks */ = {isa = PBXBuildFile; productRef = DA2B27219CA5457B3B4E0B19 /* VaultKit */; };
+		F8F94496DB8528F8868A3767 /* CertificateDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE9B063A3287265B6C09FD73 /* CertificateDetailView.swift */; };
+		FC9462D21CB3E4300388703B /* IsolatedStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = C97E41EA4D84B88797585ED9 /* IsolatedStorage.swift */; };
+		FEB303280861F8C1CA2B9B32 /* CertificateKit in Frameworks */ = {isa = PBXBuildFile; productRef = A2A9B355F6BCC42F39120865 /* CertificateKit */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		2BCA7FB9450D761B98140672 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = B26E686227E94AF742EE34A9 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 0D1025982F794EA91B584801;
+			remoteInfo = SecretiveUpdater;
+		};
+		71429696BE692BD10CA5304B /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = B26E686227E94AF742EE34A9 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = AA06EA59D154F2375BD0D33C;
+			remoteInfo = SecretAgentInputParser;
+		};
+		7D90FB5CD2081187EF64764C /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = B26E686227E94AF742EE34A9 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 3671BDB610BE59F3E2835B7F;
+			remoteInfo = SecretiveCertificateParser;
+		};
+		8B5E0FE0F8024A3A497948D1 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = B26E686227E94AF742EE34A9 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 3BFF07B39C1DE9E76E888812;
+			remoteInfo = SecretAgentHostsfileReader;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		E0004B773D71B6393CE1C0DB /* CopyFiles */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "$(CONTENTS_FOLDER_PATH)/XPCServices";
+			dstSubfolderSpec = 16;
+			files = (
+				C38E3A971D344AFB1D44A421 /* SecretiveUpdater.xpc in CopyFiles */,
+				266DCBF8D09F787473A984E6 /* SecretAgentInputParser.xpc in CopyFiles */,
+				00AB81E664EE32CE048EE632 /* SecretiveCertificateParser.xpc in CopyFiles */,
+				CD362E7DC670F49217125AA1 /* SecretAgentHostsfileReader.xpc in CopyFiles */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		02A75CDDDAD638D14FA4EA94 /* SecretAgentInputParser.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = SecretAgentInputParser.entitlements; sourceTree = "<group>"; };
+		02C9A7185E29E9A8A59213E8 /* GroupManagementView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupManagementView.swift; sourceTree = "<group>"; };
+		0AE992C0349927E75F2573D7 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
+		0E8CA42AAA7060CA1A195CAC /* MenuBar.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = MenuBar.xcassets; sourceTree = "<group>"; };
+		0FC2B27172458108DF00E150 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
+		1639613F61081AF700999F1F /* Secretive.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Secretive.entitlements; sourceTree = "<group>"; };
+		1A01D9A730B69463577961FA /* SignedChecks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignedChecks.swift; sourceTree = "<group>"; };
+		1C0571E10339197249A12874 /* InternetAccessPolicy.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = InternetAccessPolicy.plist; sourceTree = "<group>"; };
+		1FB35DFD04BB339ACB5CD87B /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		20555C8070DC2A4DBC87BF8D /* Instructions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Instructions.swift; sourceTree = "<group>"; };
+		245002027E3157751BB884D3 /* SecretListItemView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecretListItemView.swift; sourceTree = "<group>"; };
+		31F46308E34035D0294514F0 /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
+		35BA0D8490AB6902D197D60C /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		361CA2B616AC203958DAC49C /* DeleteSecretView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeleteSecretView.swift; sourceTree = "<group>"; };
+		38CE9E0FF5C01E056F1345A2 /* XPCInputParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XPCInputParser.swift; sourceTree = "<group>"; };
+		40DF113B56C057B50E74AEA4 /* ApplicationDirectoryController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationDirectoryController.swift; sourceTree = "<group>"; };
+		44276C8F56705136940C9755 /* ToolConfigurationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolConfigurationView.swift; sourceTree = "<group>"; };
+		47DBEE102BA7E59E7C8B328D /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		48DD1993DFE00131207203FD /* PendingRequestsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PendingRequestsView.swift; sourceTree = "<group>"; };
+		5111DE9D672DBFEC80116142 /* CopyableView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CopyableView.swift; sourceTree = "<group>"; };
+		55523168D27E577CD1F920A7 /* AuthorizationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthorizationView.swift; sourceTree = "<group>"; };
+		5709B8A5F3B7656889090C1B /* SecretiveUpdater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecretiveUpdater.swift; sourceTree = "<group>"; };
+		5DE665534EAB1F1462BA2B17 /* CreateSecretView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreateSecretView.swift; sourceTree = "<group>"; };
+		5F77BC1838E982920E2FA309 /* SecretAgentHostsfileReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecretAgentHostsfileReader.swift; sourceTree = "<group>"; };
+		64D7D9E7AC7776FD120440AF /* SecretiveCertificateParser.xpc */ = {isa = PBXFileReference; explicitFileType = "wrapper.xpc-service"; includeInIndex = 0; path = SecretiveCertificateParser.xpc; sourceTree = BUILT_PRODUCTS_DIR; };
+		688888884010BFF1439E0E64 /* Notifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Notifier.swift; sourceTree = "<group>"; };
+		6C2A37A7AE4CC8896F410C5F /* CertificateMigrator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CertificateMigrator.swift; sourceTree = "<group>"; };
+		6E208173D6E1713C2D7E5652 /* VaultEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultEditor.swift; sourceTree = "<group>"; };
+		740162F8F703E18B596FA57A /* SecretAgentHostsfileReader.xpc */ = {isa = PBXFileReference; explicitFileType = "wrapper.xpc-service"; includeInIndex = 0; path = SecretAgentHostsfileReader.xpc; sourceTree = BUILT_PRODUCTS_DIR; };
+		77441A7E889097B0014D36E9 /* EditCertificateView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditCertificateView.swift; sourceTree = "<group>"; };
+		7E9B9B9E2DBFF6E298BC5D1E /* KCSSHiOSApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KCSSHiOSApp.swift; sourceTree = "<group>"; };
+		811EDE301EAF854DF96F7453 /* StoreListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoreListView.swift; sourceTree = "<group>"; };
+		82A4A953381D370392247822 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		8B16ABA8C2EB14B9F00E9D42 /* SyncCheckApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncCheckApp.swift; sourceTree = "<group>"; };
+		8C19BA76EDD8FFEB65EAC6F4 /* KCSSHLifecycle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KCSSHLifecycle.swift; sourceTree = "<group>"; };
+		90677299E6A319BB9DFC9F22 /* BoxBackgroundStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoxBackgroundStyle.swift; sourceTree = "<group>"; };
+		9166A60B14734AFB6CE0F189 /* SecretiveUpdater.xpc */ = {isa = PBXFileReference; explicitFileType = "wrapper.xpc-service"; includeInIndex = 0; path = SecretiveUpdater.xpc; sourceTree = BUILT_PRODUCTS_DIR; };
+		917FEFC1AA3C60D2379A4FA3 /* IntegrationsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IntegrationsView.swift; sourceTree = "<group>"; };
+		94A8CAF5F0BC8F9E1C8532CF /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
+		959BAC46FFDFE7FF71CA50DA /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = AppIcon.icon; sourceTree = "<group>"; };
+		9819F1B1375B4ECC55C144C4 /* InternetAccessPolicy.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = InternetAccessPolicy.plist; sourceTree = "<group>"; };
+		98AB9723A3B9A9A71739F92E /* SyncRound.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncRound.swift; sourceTree = "<group>"; };
+		A2C629F197441C51A098E908 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		A3FD6E0F18471C571722D7BE /* SecretAgentHostsfileReader.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = SecretAgentHostsfileReader.entitlements; sourceTree = "<group>"; };
+		A4140882C86F623F52FF4E02 /* KCSSHiOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = KCSSHiOS.entitlements; sourceTree = "<group>"; };
+		A7A50550744063F0D677BB0B /* XPCHostsfileReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XPCHostsfileReader.swift; sourceTree = "<group>"; };
+		A9348232B03221E8E6CA4854 /* SecretAgentInputParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecretAgentInputParser.swift; sourceTree = "<group>"; };
+		AE9FAC966A3DF6980AD38FFC /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
+		B24400479B51B58A0CD46AE3 /* ConfigurationItemView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigurationItemView.swift; sourceTree = "<group>"; };
+		B24796E780368E341A4D0A85 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		B477D662250A3BBA7225E78E /* SecretAgentInputParser.xpc */ = {isa = PBXFileReference; explicitFileType = "wrapper.xpc-service"; includeInIndex = 0; path = SecretAgentInputParser.xpc; sourceTree = BUILT_PRODUCTS_DIR; };
+		B63611E4D3822B89F8A6154A /* ExportOptions-iOS.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = "ExportOptions-iOS.plist"; sourceTree = "<group>"; };
+		B67B791179C17FA56C3B9D55 /* Packages */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Packages; sourceTree = SOURCE_ROOT; };
+		BA7F3AC62DFD198DC950BC88 /* Preview Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Preview Assets.xcassets"; sourceTree = "<group>"; };
+		BB60B8C0B24C6252BAB7B3FA /* VaultWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultWindow.swift; sourceTree = "<group>"; };
+		BCAD63E75DF47FCC8784129C /* PolicyManagementView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PolicyManagementView.swift; sourceTree = "<group>"; };
+		BE6BDE1C8935D9FA68152087 /* ClientInstructions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClientInstructions.swift; sourceTree = "<group>"; };
+		BE9B063A3287265B6C09FD73 /* CertificateDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CertificateDetailView.swift; sourceTree = "<group>"; };
+		BF1B512CE77D524F389EEE33 /* GettingStartedView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GettingStartedView.swift; sourceTree = "<group>"; };
+		C0A7B17C1C2EF40707BC0A83 /* SecretiveCertificateParser.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = SecretiveCertificateParser.entitlements; sourceTree = "<group>"; };
+		C0E0B58EC9B443C897596697 /* SetupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupView.swift; sourceTree = "<group>"; };
+		C168F6192F7DCF0BCEEAC5C8 /* AgentStatusView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentStatusView.swift; sourceTree = "<group>"; };
+		C2A492651CBC71DBD223145D /* KCSSH.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = KCSSH.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		C43740D47CDDE896CD4879AD /* Config.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config.xcconfig; sourceTree = "<group>"; };
+		C89E0273AC37598D09C92E91 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
+		C8B7917631BB14A1FE209A01 /* SecretiveCertificateParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecretiveCertificateParser.swift; sourceTree = "<group>"; };
+		C97E41EA4D84B88797585ED9 /* IsolatedStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IsolatedStorage.swift; sourceTree = "<group>"; };
+		CFFA0BEC118A73D58F5940FB /* SyncCheck.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = SyncCheck.entitlements; sourceTree = "<group>"; };
+		D22A0F4B25374E29F33B3407 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		D379CB1B2952FD7CDB470044 /* KeyDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyDetailView.swift; sourceTree = "<group>"; };
+		D8362D0691FF44C278593E5C /* AboutView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutView.swift; sourceTree = "<group>"; };
+		D866774B1B8FBFB412538F18 /* ErrorStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ErrorStyle.swift; sourceTree = "<group>"; };
+		D8D1752113BC432A96F1A771 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		D959897277B463A05851D3D4 /* KeyLibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyLibraryView.swift; sourceTree = "<group>"; };
+		DA9BB40AD49F8D78FB555AFB /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
+		DC77BED3D2FC35F9F915C8AF /* DeleteCertificateView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeleteCertificateView.swift; sourceTree = "<group>"; };
+		DEF477D1080C3464C93C8382 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		E385289D4F50C3D0259401EE /* EditSecretView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditSecretView.swift; sourceTree = "<group>"; };
+		E3B373B9CC15E592A54C1E40 /* Secretive.xctestplan */ = {isa = PBXFileReference; lastKnownFileType = text; path = Secretive.xctestplan; sourceTree = "<group>"; };
+		E6D761DFC96B4B6874EF8CAE /* KCSSHiOS.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = KCSSHiOS.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		F444E8B68547F5173120F4A7 /* CertificateListItemView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CertificateListItemView.swift; sourceTree = "<group>"; };
+		FA1E7618635FA03EF6238C98 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		FCFB5001DD288566F53D8DB4 /* SecretiveUpdater.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = SecretiveUpdater.entitlements; sourceTree = "<group>"; };
+		FD7F3721E64D81C76CE5C18B /* SyncCheck.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = SyncCheck.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		FEB61928880666F32C34E219 /* SecretDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecretDetailView.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		1014122FA04ECCDC01103732 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1736676E3C0223E4A3340551 /* Formatters in Frameworks */,
+				AC83B3D9496DCC6417347D36 /* SSHProtocolKit in Frameworks */,
+				94B53A6E2E88DA383DE48950 /* XPCWrappers in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		1409B7A946E4F214D4BBCED0 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				589CF75773A39AFA1A649F6E /* SSHProtocolKit in Frameworks */,
+				6E2C19A2A97156A4A4A7AD41 /* XPCWrappers in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4A3348BA5A46E32A46C83D27 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6BB93C465421CE38867F99F9 /* SSHClient in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		585F9FAA3257F70D77DC680F /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7D524BC2EC81B6B670A0ECC7 /* SecretAgentKit in Frameworks */,
+				310A34F23BDDB57B5ADEF7AD /* XPCWrappers in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		6CB1702BD20AB6FF441D83C6 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				BB41699E1A0DBD3EA005B981 /* Brief in Frameworks */,
+				354535ECF54576FD6D6EB91C /* Formatters in Frameworks */,
+				C5ADAE38848FA9C36710878B /* XPCWrappers in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		CD525FB25FF760C508928FFC /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A82A9D5A1DD3E5FC165D530F /* SecretKit in Frameworks */,
+				89D38F4DF5118ED93746541A /* VaultKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		FAD63811A3EA4B2ADF352AB2 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				173D8977BA722026405964BD /* Brief in Frameworks */,
+				FEB303280861F8C1CA2B9B32 /* CertificateKit in Frameworks */,
+				5E9B3B6CDFAEAC01869E91D9 /* Common in Frameworks */,
+				CE1A0AD059937800B6CC8C09 /* Formatters in Frameworks */,
+				B8E06D906260A86C4EDF3B47 /* SSHClient in Frameworks */,
+				26965A879F03811F1E386045 /* SecretAgentKit in Frameworks */,
+				F05CEA90893CEF2962EFC524 /* SecretKit in Frameworks */,
+				7B9DECAA971F86898C36DAAF /* SecureEnclaveSecretKit in Frameworks */,
+				83E40C545314B062EF048662 /* SettingsKit in Frameworks */,
+				702B556DDFDDA7037A076738 /* SharedXPCServices in Frameworks */,
+				F8B1701812C68127C9D9650D /* VaultKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		1360A4618E96F4F6BF477ABE /* SecretAgentKitTests */ = {
+			isa = PBXGroup;
+			children = (
+				C97E41EA4D84B88797585ED9 /* IsolatedStorage.swift */,
+			);
+			name = SecretAgentKitTests;
+			path = Packages/Tests/SecretAgentKitTests;
+			sourceTree = "<group>";
+		};
+		1D3AC3306960FEE200BA50DB /* Controllers */ = {
+			isa = PBXGroup;
+			children = (
+				40DF113B56C057B50E74AEA4 /* ApplicationDirectoryController.swift */,
+				8C19BA76EDD8FFEB65EAC6F4 /* KCSSHLifecycle.swift */,
+			);
+			path = Controllers;
+			sourceTree = "<group>";
+		};
+		225FAD6CC2484BB0EAE4B334 /* Preview Content */ = {
+			isa = PBXGroup;
+			children = (
+				BA7F3AC62DFD198DC950BC88 /* Preview Assets.xcassets */,
+			);
+			path = "Preview Content";
+			sourceTree = "<group>";
+		};
+		2331BF311FCE943CB48FD4A4 /* Modifiers */ = {
+			isa = PBXGroup;
+			children = (
+				90677299E6A319BB9DFC9F22 /* BoxBackgroundStyle.swift */,
+				D866774B1B8FBFB412538F18 /* ErrorStyle.swift */,
+			);
+			path = Modifiers;
+			sourceTree = "<group>";
+		};
+		2683C9A74BF63A78FC6965ED /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				D8362D0691FF44C278593E5C /* AboutView.swift */,
+				C168F6192F7DCF0BCEEAC5C8 /* AgentStatusView.swift */,
+				1FB35DFD04BB339ACB5CD87B /* ContentView.swift */,
+				5111DE9D672DBFEC80116142 /* CopyableView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		46922617A03BFBF87EA8C91E /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				C2A492651CBC71DBD223145D /* KCSSH.app */,
+				E6D761DFC96B4B6874EF8CAE /* KCSSHiOS.app */,
+				740162F8F703E18B596FA57A /* SecretAgentHostsfileReader.xpc */,
+				B477D662250A3BBA7225E78E /* SecretAgentInputParser.xpc */,
+				64D7D9E7AC7776FD120440AF /* SecretiveCertificateParser.xpc */,
+				9166A60B14734AFB6CE0F189 /* SecretiveUpdater.xpc */,
+				FD7F3721E64D81C76CE5C18B /* SyncCheck.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		5F10407BD1D51EF46F08C0A3 /* SyncCheck */ = {
+			isa = PBXGroup;
+			children = (
+				DEF477D1080C3464C93C8382 /* Info.plist */,
+				CFFA0BEC118A73D58F5940FB /* SyncCheck.entitlements */,
+				8B16ABA8C2EB14B9F00E9D42 /* SyncCheckApp.swift */,
+				98AB9723A3B9A9A71739F92E /* SyncRound.swift */,
+			);
+			path = SyncCheck;
+			sourceTree = "<group>";
+		};
+		62136CD9DEE3F9619B755F60 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				825B68D63A58C53DA1526369 /* Configuration */,
+				2331BF311FCE943CB48FD4A4 /* Modifiers */,
+				81EB0A6BE41193E1C8274907 /* Secrets */,
+				2683C9A74BF63A78FC6965ED /* Views */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		711BE06E840591F858453DC8 /* SecretAgentHostsfileReader */ = {
+			isa = PBXGroup;
+			children = (
+				82A4A953381D370392247822 /* Info.plist */,
+				C89E0273AC37598D09C92E91 /* main.swift */,
+				A3FD6E0F18471C571722D7BE /* SecretAgentHostsfileReader.entitlements */,
+				5F77BC1838E982920E2FA309 /* SecretAgentHostsfileReader.swift */,
+			);
+			path = SecretAgentHostsfileReader;
+			sourceTree = "<group>";
+		};
+		7921775EAA8A307B9651DA74 /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				C43740D47CDDE896CD4879AD /* Config.xcconfig */,
+				B63611E4D3822B89F8A6154A /* ExportOptions-iOS.plist */,
+				E3B373B9CC15E592A54C1E40 /* Secretive.xctestplan */,
+			);
+			path = Config;
+			sourceTree = "<group>";
+		};
+		7F33E61318AEE8EDBCDBEEB9 /* KCSSHiOS */ = {
+			isa = PBXGroup;
+			children = (
+				35BA0D8490AB6902D197D60C /* Info.plist */,
+				94A8CAF5F0BC8F9E1C8532CF /* InfoPlist.xcstrings */,
+				A4140882C86F623F52FF4E02 /* KCSSHiOS.entitlements */,
+				7E9B9B9E2DBFF6E298BC5D1E /* KCSSHiOSApp.swift */,
+			);
+			path = KCSSHiOS;
+			sourceTree = "<group>";
+		};
+		81EB0A6BE41193E1C8274907 /* Secrets */ = {
+			isa = PBXGroup;
+			children = (
+				BE9B063A3287265B6C09FD73 /* CertificateDetailView.swift */,
+				F444E8B68547F5173120F4A7 /* CertificateListItemView.swift */,
+				5DE665534EAB1F1462BA2B17 /* CreateSecretView.swift */,
+				DC77BED3D2FC35F9F915C8AF /* DeleteCertificateView.swift */,
+				361CA2B616AC203958DAC49C /* DeleteSecretView.swift */,
+				77441A7E889097B0014D36E9 /* EditCertificateView.swift */,
+				E385289D4F50C3D0259401EE /* EditSecretView.swift */,
+				FEB61928880666F32C34E219 /* SecretDetailView.swift */,
+				245002027E3157751BB884D3 /* SecretListItemView.swift */,
+				A2C629F197441C51A098E908 /* SettingsView.swift */,
+				811EDE301EAF854DF96F7453 /* StoreListView.swift */,
+			);
+			path = Secrets;
+			sourceTree = "<group>";
+		};
+		821D95731EA238E6E3898F89 = {
+			isa = PBXGroup;
+			children = (
+				7921775EAA8A307B9651DA74 /* Config */,
+				7F33E61318AEE8EDBCDBEEB9 /* KCSSHiOS */,
+				D619B6E844B2FAC666C786A6 /* Packages */,
+				FC3F6149ECCB0ABB6E06B44A /* Resources */,
+				A633A89D1B48A1C050EC6AF3 /* SecretAgent */,
+				711BE06E840591F858453DC8 /* SecretAgentHostsfileReader */,
+				B3ED033E45D73B7C36CCE323 /* SecretAgentInputParser */,
+				1360A4618E96F4F6BF477ABE /* SecretAgentKitTests */,
+				A4EDC9C4021C650789A666BE /* Secretive */,
+				865BD2FC5B6D84A4DBC1A67E /* SecretiveCertificateParser */,
+				8D34AD5E97879C77D2250B0B /* SecretiveUpdater */,
+				5F10407BD1D51EF46F08C0A3 /* SyncCheck */,
+				46922617A03BFBF87EA8C91E /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		825B68D63A58C53DA1526369 /* Configuration */ = {
+			isa = PBXGroup;
+			children = (
+				B24400479B51B58A0CD46AE3 /* ConfigurationItemView.swift */,
+				BF1B512CE77D524F389EEE33 /* GettingStartedView.swift */,
+				20555C8070DC2A4DBC87BF8D /* Instructions.swift */,
+				917FEFC1AA3C60D2379A4FA3 /* IntegrationsView.swift */,
+				C0E0B58EC9B443C897596697 /* SetupView.swift */,
+				44276C8F56705136940C9755 /* ToolConfigurationView.swift */,
+			);
+			path = Configuration;
+			sourceTree = "<group>";
+		};
+		865BD2FC5B6D84A4DBC1A67E /* SecretiveCertificateParser */ = {
+			isa = PBXGroup;
+			children = (
+				B24796E780368E341A4D0A85 /* Info.plist */,
+				AE9FAC966A3DF6980AD38FFC /* main.swift */,
+				C0A7B17C1C2EF40707BC0A83 /* SecretiveCertificateParser.entitlements */,
+				C8B7917631BB14A1FE209A01 /* SecretiveCertificateParser.swift */,
+			);
+			path = SecretiveCertificateParser;
+			sourceTree = "<group>";
+		};
+		8D34AD5E97879C77D2250B0B /* SecretiveUpdater */ = {
+			isa = PBXGroup;
+			children = (
+				D22A0F4B25374E29F33B3407 /* Info.plist */,
+				1C0571E10339197249A12874 /* InternetAccessPolicy.plist */,
+				0AE992C0349927E75F2573D7 /* main.swift */,
+				FCFB5001DD288566F53D8DB4 /* SecretiveUpdater.entitlements */,
+				5709B8A5F3B7656889090C1B /* SecretiveUpdater.swift */,
+			);
+			path = SecretiveUpdater;
+			sourceTree = "<group>";
+		};
+		A4EDC9C4021C650789A666BE /* Secretive */ = {
+			isa = PBXGroup;
+			children = (
+				959BAC46FFDFE7FF71CA50DA /* AppIcon.icon */,
+				FA1E7618635FA03EF6238C98 /* Info.plist */,
+				0FC2B27172458108DF00E150 /* InfoPlist.xcstrings */,
+				9819F1B1375B4ECC55C144C4 /* InternetAccessPolicy.plist */,
+				1639613F61081AF700999F1F /* Secretive.entitlements */,
+				1D3AC3306960FEE200BA50DB /* Controllers */,
+				62136CD9DEE3F9619B755F60 /* Views */,
+			);
+			path = Secretive;
+			sourceTree = "<group>";
+		};
+		A633A89D1B48A1C050EC6AF3 /* SecretAgent */ = {
+			isa = PBXGroup;
+			children = (
+				31F46308E34035D0294514F0 /* App.swift */,
+				55523168D27E577CD1F920A7 /* AuthorizationView.swift */,
+				6C2A37A7AE4CC8896F410C5F /* CertificateMigrator.swift */,
+				BE6BDE1C8935D9FA68152087 /* ClientInstructions.swift */,
+				02C9A7185E29E9A8A59213E8 /* GroupManagementView.swift */,
+				D379CB1B2952FD7CDB470044 /* KeyDetailView.swift */,
+				D959897277B463A05851D3D4 /* KeyLibraryView.swift */,
+				0E8CA42AAA7060CA1A195CAC /* MenuBar.xcassets */,
+				688888884010BFF1439E0E64 /* Notifier.swift */,
+				48DD1993DFE00131207203FD /* PendingRequestsView.swift */,
+				BCAD63E75DF47FCC8784129C /* PolicyManagementView.swift */,
+				1A01D9A730B69463577961FA /* SignedChecks.swift */,
+				6E208173D6E1713C2D7E5652 /* VaultEditor.swift */,
+				BB60B8C0B24C6252BAB7B3FA /* VaultWindow.swift */,
+				A7A50550744063F0D677BB0B /* XPCHostsfileReader.swift */,
+				38CE9E0FF5C01E056F1345A2 /* XPCInputParser.swift */,
+				225FAD6CC2484BB0EAE4B334 /* Preview Content */,
+			);
+			path = SecretAgent;
+			sourceTree = "<group>";
+		};
+		B3ED033E45D73B7C36CCE323 /* SecretAgentInputParser */ = {
+			isa = PBXGroup;
+			children = (
+				D8D1752113BC432A96F1A771 /* Info.plist */,
+				DA9BB40AD49F8D78FB555AFB /* main.swift */,
+				02A75CDDDAD638D14FA4EA94 /* SecretAgentInputParser.entitlements */,
+				A9348232B03221E8E6CA4854 /* SecretAgentInputParser.swift */,
+			);
+			path = SecretAgentInputParser;
+			sourceTree = "<group>";
+		};
+		D619B6E844B2FAC666C786A6 /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				B67B791179C17FA56C3B9D55 /* Packages */,
+			);
+			path = Packages;
+			sourceTree = "<group>";
+		};
+		FC3F6149ECCB0ABB6E06B44A /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				47DBEE102BA7E59E7C8B328D /* Localizable.xcstrings */,
+			);
+			name = Resources;
+			path = Packages/Resources;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		0D1025982F794EA91B584801 /* SecretiveUpdater */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = BA11A16E13116B937D4AF7D0 /* Build configuration list for PBXNativeTarget "SecretiveUpdater" */;
+			buildPhases = (
+				DCD94D615EC5402D80561BF4 /* Sources */,
+				A21728A6084A7D5A15B646D4 /* Resources */,
+				6CB1702BD20AB6FF441D83C6 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = SecretiveUpdater;
+			packageProductDependencies = (
+				0F2E6E0D0AF6C4BD85624012 /* Brief */,
+				107389AA11B6DB1E8365E780 /* Formatters */,
+				F9F6293A23FB9CF8B68F002D /* XPCWrappers */,
+			);
+			productName = SecretiveUpdater;
+			productReference = 9166A60B14734AFB6CE0F189 /* SecretiveUpdater.xpc */;
+			productType = "com.apple.product-type.xpc-service";
+		};
+		1E0D9A2A3B2A7494F41AFBEF /* KCSSHMac */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 2B3435D19A0C2D7CB890DDD8 /* Build configuration list for PBXNativeTarget "KCSSHMac" */;
+			buildPhases = (
+				0F3743FF28981067F6FB229B /* Sources */,
+				149D2B068D8E26E962775F21 /* Resources */,
+				E0004B773D71B6393CE1C0DB /* CopyFiles */,
+				FAD63811A3EA4B2ADF352AB2 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				167170A9C034390B24B2C29D /* PBXTargetDependency */,
+				A3DECF9397A64CA1E999C69E /* PBXTargetDependency */,
+				69B37B64BDA10F5E94797AFA /* PBXTargetDependency */,
+				1610780FAE198D117BC1EBB7 /* PBXTargetDependency */,
+			);
+			name = KCSSHMac;
+			packageProductDependencies = (
+				DDC5972A1CEE52668893F240 /* Brief */,
+				A2A9B355F6BCC42F39120865 /* CertificateKit */,
+				235D75B209F57ED28E0DECA9 /* Common */,
+				663EE7330278975C7053C00E /* Formatters */,
+				9BBC1E1E56DA771A807A87F3 /* SSHClient */,
+				9E506BA0F18176B6B25FFC57 /* SecretAgentKit */,
+				894C3FA90CED685E8153605A /* SecretKit */,
+				68FC13DA99387885922EAE99 /* SecureEnclaveSecretKit */,
+				4DA32011A387BB5E4AF4D9E3 /* SettingsKit */,
+				CE47839B3B852008A4CEE50E /* SharedXPCServices */,
+				DA2B27219CA5457B3B4E0B19 /* VaultKit */,
+			);
+			productName = KCSSHMac;
+			productReference = C2A492651CBC71DBD223145D /* KCSSH.app */;
+			productType = "com.apple.product-type.application";
+		};
+		3671BDB610BE59F3E2835B7F /* SecretiveCertificateParser */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0689E5F590C9B354F841E875 /* Build configuration list for PBXNativeTarget "SecretiveCertificateParser" */;
+			buildPhases = (
+				53EC1543EBD0D426F2ACD19A /* Sources */,
+				1014122FA04ECCDC01103732 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = SecretiveCertificateParser;
+			packageProductDependencies = (
+				7E9F803B7C843A94E34EFB4C /* Formatters */,
+				E398F44BCF2E98F87465D90F /* SSHProtocolKit */,
+				F8C2E45F27649A3ABDB58DBF /* XPCWrappers */,
+			);
+			productName = SecretiveCertificateParser;
+			productReference = 64D7D9E7AC7776FD120440AF /* SecretiveCertificateParser.xpc */;
+			productType = "com.apple.product-type.xpc-service";
+		};
+		3BFF07B39C1DE9E76E888812 /* SecretAgentHostsfileReader */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B1B0F897B343F43D4FCCF318 /* Build configuration list for PBXNativeTarget "SecretAgentHostsfileReader" */;
+			buildPhases = (
+				E70AFFF50134AC6491646673 /* Sources */,
+				1409B7A946E4F214D4BBCED0 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = SecretAgentHostsfileReader;
+			packageProductDependencies = (
+				6D7E7BCA5E3A401A2C04E86B /* SSHProtocolKit */,
+				2785D2853F4E05E6A84DA989 /* XPCWrappers */,
+			);
+			productName = SecretAgentHostsfileReader;
+			productReference = 740162F8F703E18B596FA57A /* SecretAgentHostsfileReader.xpc */;
+			productType = "com.apple.product-type.xpc-service";
+		};
+		46E773DA3795EE60A2E5DE35 /* KCSSHiOS */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 44676DBEAF3F25601BA757AE /* Build configuration list for PBXNativeTarget "KCSSHiOS" */;
+			buildPhases = (
+				42C245620A192A9E9CF1D7F0 /* Sources */,
+				6A85BE04B20A78802CDEF960 /* Resources */,
+				4A3348BA5A46E32A46C83D27 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = KCSSHiOS;
+			packageProductDependencies = (
+				883DFF6AC06255472DEF380C /* SSHClient */,
+			);
+			productName = KCSSHiOS;
+			productReference = E6D761DFC96B4B6874EF8CAE /* KCSSHiOS.app */;
+			productType = "com.apple.product-type.application";
+		};
+		AA06EA59D154F2375BD0D33C /* SecretAgentInputParser */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5D39C4802B4F67A77EAE763A /* Build configuration list for PBXNativeTarget "SecretAgentInputParser" */;
+			buildPhases = (
+				1EAC9A06C1C218AE562C8DC6 /* Sources */,
+				585F9FAA3257F70D77DC680F /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = SecretAgentInputParser;
+			packageProductDependencies = (
+				E7E56D8C4C21CD9196BC362B /* SecretAgentKit */,
+				C22C83C682B820808682BC3A /* XPCWrappers */,
+			);
+			productName = SecretAgentInputParser;
+			productReference = B477D662250A3BBA7225E78E /* SecretAgentInputParser.xpc */;
+			productType = "com.apple.product-type.xpc-service";
+		};
+		B6A1F22EA7299CB451927E7B /* SyncCheck */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C3DBBF18B6973F4380D7A46C /* Build configuration list for PBXNativeTarget "SyncCheck" */;
+			buildPhases = (
+				C24270C52F02FDA6E04D36AB /* Sources */,
+				CD525FB25FF760C508928FFC /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = SyncCheck;
+			packageProductDependencies = (
+				1A2AD1C4D9D5DBBDC94478BA /* SecretKit */,
+				8CFD9CFC5A461945AF706167 /* VaultKit */,
+			);
+			productName = SyncCheck;
+			productReference = FD7F3721E64D81C76CE5C18B /* SyncCheck.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		B26E686227E94AF742EE34A9 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 2700;
+				ORGANIZATIONNAME = KCSSH;
+				TargetAttributes = {
+					0D1025982F794EA91B584801 = {
+						DevelopmentTeam = "$(SECRETIVE_DEVELOPMENT_TEAM)";
+						ProvisioningStyle = Automatic;
+					};
+					1E0D9A2A3B2A7494F41AFBEF = {
+						DevelopmentTeam = "$(SECRETIVE_DEVELOPMENT_TEAM)";
+						ProvisioningStyle = Automatic;
+					};
+					3671BDB610BE59F3E2835B7F = {
+						DevelopmentTeam = "$(SECRETIVE_DEVELOPMENT_TEAM)";
+						ProvisioningStyle = Automatic;
+					};
+					3BFF07B39C1DE9E76E888812 = {
+						DevelopmentTeam = "$(SECRETIVE_DEVELOPMENT_TEAM)";
+						ProvisioningStyle = Automatic;
+					};
+					46E773DA3795EE60A2E5DE35 = {
+						DevelopmentTeam = "$(SECRETIVE_DEVELOPMENT_TEAM)";
+						ProvisioningStyle = Automatic;
+					};
+					AA06EA59D154F2375BD0D33C = {
+						DevelopmentTeam = "$(SECRETIVE_DEVELOPMENT_TEAM)";
+						ProvisioningStyle = Automatic;
+					};
+					B6A1F22EA7299CB451927E7B = {
+						DevelopmentTeam = "$(SECRETIVE_DEVELOPMENT_TEAM)";
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = 4CB2A32D9866ACB1EEF28C36 /* Build configuration list for PBXProject "KCSSH" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				ca,
+				de,
+				el,
+				en,
+				es,
+				fi,
+				fr,
+				it,
+				ja,
+				ko,
+				pl,
+				"pt-BR",
+				ru,
+				"zh-Hans",
+				"zh-Hant",
+			);
+			mainGroup = 821D95731EA238E6E3898F89;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				48019737457DE603B63393B3 /* XCLocalSwiftPackageReference "Packages" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 46922617A03BFBF87EA8C91E /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				1E0D9A2A3B2A7494F41AFBEF /* KCSSHMac */,
+				46E773DA3795EE60A2E5DE35 /* KCSSHiOS */,
+				B6A1F22EA7299CB451927E7B /* SyncCheck */,
+				0D1025982F794EA91B584801 /* SecretiveUpdater */,
+				3671BDB610BE59F3E2835B7F /* SecretiveCertificateParser */,
+				AA06EA59D154F2375BD0D33C /* SecretAgentInputParser */,
+				3BFF07B39C1DE9E76E888812 /* SecretAgentHostsfileReader */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		149D2B068D8E26E962775F21 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C2035E84D57A367061BB3731 /* AppIcon.icon in Resources */,
+				1F96BC9048875EF811F199B6 /* InfoPlist.xcstrings in Resources */,
+				79B02D0ECA6D8BB504562C90 /* InternetAccessPolicy.plist in Resources */,
+				BCE05DAC8AF00A785C513A83 /* Localizable.xcstrings in Resources */,
+				08950E1281631E04CDE9965A /* MenuBar.xcassets in Resources */,
+				AD261C24FECF8FB0F34BCFC9 /* Preview Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		6A85BE04B20A78802CDEF960 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				54806C9C3360CBF4ED38BB69 /* AppIcon.icon in Resources */,
+				5FFCA5F0B5437751503FA0AC /* InfoPlist.xcstrings in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A21728A6084A7D5A15B646D4 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D3A58DECA6C4BC0C5CE392EA /* InternetAccessPolicy.plist in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		0F3743FF28981067F6FB229B /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				2827D43F304674DC8958E72F /* AboutView.swift in Sources */,
+				953CD60D599A693FED85EA22 /* AgentStatusView.swift in Sources */,
+				79171E5D1DD6A7EE14F03A87 /* App.swift in Sources */,
+				918248CC99CA7BE27A1D9AE5 /* ApplicationDirectoryController.swift in Sources */,
+				DA416D481D55184A9E7B61A6 /* AuthorizationView.swift in Sources */,
+				8CA33D1E019FEB327F0F6A34 /* BoxBackgroundStyle.swift in Sources */,
+				F8F94496DB8528F8868A3767 /* CertificateDetailView.swift in Sources */,
+				0D481E2A8EBCEE89432ACC5C /* CertificateListItemView.swift in Sources */,
+				6F23EDE52D412C39990A3FC5 /* CertificateMigrator.swift in Sources */,
+				967286BA4591C188BBB31196 /* ClientInstructions.swift in Sources */,
+				E98DFFC41A12BED9B2A1B58D /* ConfigurationItemView.swift in Sources */,
+				74CEB63395EC2C9AB2EAB067 /* ContentView.swift in Sources */,
+				3907E223BC6441A85FD9A05D /* CopyableView.swift in Sources */,
+				9905629BE887ADDA1E5ADC8F /* CreateSecretView.swift in Sources */,
+				793D0D1AFA995A2D9098E1E0 /* DeleteCertificateView.swift in Sources */,
+				96DA0D08434A621A9D380AF3 /* DeleteSecretView.swift in Sources */,
+				BD7FE4208DB8F88D75D4D3A4 /* EditCertificateView.swift in Sources */,
+				0920D86F1345D702EF7E30DD /* EditSecretView.swift in Sources */,
+				F466A42A5C67460A46FFF739 /* ErrorStyle.swift in Sources */,
+				735FBFBAD591AB62F2D8B884 /* GettingStartedView.swift in Sources */,
+				66A4CC2B99E1B9FBD920BDD6 /* GroupManagementView.swift in Sources */,
+				BE0FD183286725927E9FD055 /* Instructions.swift in Sources */,
+				5B1C16297C4D3DF13988CBA4 /* IntegrationsView.swift in Sources */,
+				FC9462D21CB3E4300388703B /* IsolatedStorage.swift in Sources */,
+				BBEABD0B01F91C7D2F8B64A5 /* KCSSHLifecycle.swift in Sources */,
+				DE37BDE350F39406D3D48FE8 /* KeyDetailView.swift in Sources */,
+				61BF891034F15358DBC82C7F /* KeyLibraryView.swift in Sources */,
+				D5F59A0888A8B7E2DAC4A04F /* Notifier.swift in Sources */,
+				F8940CC8C67B4D8660AAB3BC /* PendingRequestsView.swift in Sources */,
+				F1F2686BDE918BED636A6C6C /* PolicyManagementView.swift in Sources */,
+				5F7EE59E76CA7AE9B2301201 /* SecretDetailView.swift in Sources */,
+				89B7175E8F3F1F55596A5CCA /* SecretListItemView.swift in Sources */,
+				B01AE07F4A5ECB9D97E3A2A3 /* SettingsView.swift in Sources */,
+				A85B8531576EC86DBAC3CE7C /* SetupView.swift in Sources */,
+				0E7010BF659BF75997961F73 /* SignedChecks.swift in Sources */,
+				9383B41DBE1C6A648D43FAEC /* StoreListView.swift in Sources */,
+				A8F4A0BC5DF4E67C276D6C32 /* ToolConfigurationView.swift in Sources */,
+				6B60426E7115FBFAD4B46B39 /* VaultEditor.swift in Sources */,
+				66B8F2BD53A3A309861E3E94 /* VaultWindow.swift in Sources */,
+				0656A5424930E2922E318D45 /* XPCHostsfileReader.swift in Sources */,
+				BB0A7986E6E3E6B3FEC6693C /* XPCInputParser.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		1EAC9A06C1C218AE562C8DC6 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				CCE3C6FC0CD21E7EA51000D9 /* SecretAgentInputParser.swift in Sources */,
+				66AAA941B365A41234ADEA62 /* main.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		42C245620A192A9E9CF1D7F0 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				31FDBCD26FDFEB4AB94DD12F /* KCSSHiOSApp.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		53EC1543EBD0D426F2ACD19A /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B18879C4CCFB318140F363A0 /* SecretiveCertificateParser.swift in Sources */,
+				436ABFD30245D42C4C879FA4 /* main.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C24270C52F02FDA6E04D36AB /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				8BB4C8E89A54104DF3D464BA /* SyncCheckApp.swift in Sources */,
+				377208682E2446A5D6045923 /* SyncRound.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DCD94D615EC5402D80561BF4 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				0F3E80422FE042AFBDAF7FC8 /* SecretiveUpdater.swift in Sources */,
+				C414D891E00BC0302977095C /* main.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E70AFFF50134AC6491646673 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5E1948A30E37A87ACB8D66E4 /* SecretAgentHostsfileReader.swift in Sources */,
+				8DC927141D42F14E4488AD13 /* main.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		1610780FAE198D117BC1EBB7 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 3BFF07B39C1DE9E76E888812 /* SecretAgentHostsfileReader */;
+			targetProxy = 8B5E0FE0F8024A3A497948D1 /* PBXContainerItemProxy */;
+		};
+		167170A9C034390B24B2C29D /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 0D1025982F794EA91B584801 /* SecretiveUpdater */;
+			targetProxy = 2BCA7FB9450D761B98140672 /* PBXContainerItemProxy */;
+		};
+		69B37B64BDA10F5E94797AFA /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 3671BDB610BE59F3E2835B7F /* SecretiveCertificateParser */;
+			targetProxy = 7D90FB5CD2081187EF64764C /* PBXContainerItemProxy */;
+		};
+		A3DECF9397A64CA1E999C69E /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = AA06EA59D154F2375BD0D33C /* SecretAgentInputParser */;
+			targetProxy = 71429696BE692BD10CA5304B /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		167AB3A7D2B845CCA4A417EA /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CODE_SIGN_ENTITLEMENTS = SecretiveUpdater/SecretiveUpdater.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_INCOMING_NETWORK_CONNECTIONS = NO;
+				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
+				ENABLE_RESOURCE_ACCESS_AUDIO_INPUT = NO;
+				ENABLE_RESOURCE_ACCESS_BLUETOOTH = NO;
+				ENABLE_RESOURCE_ACCESS_CALENDARS = NO;
+				ENABLE_RESOURCE_ACCESS_CAMERA = NO;
+				ENABLE_RESOURCE_ACCESS_CONTACTS = NO;
+				ENABLE_RESOURCE_ACCESS_LOCATION = NO;
+				ENABLE_RESOURCE_ACCESS_PRINTING = NO;
+				ENABLE_RESOURCE_ACCESS_USB = NO;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = SecretiveUpdater/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "$(TARGET_NAME)";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2025 Max Goedjen. All rights reserved.";
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(SECRETIVE_BASE_BUNDLE_ID).$(TARGET_NAME)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				REGISTER_APP_GROUPS = YES;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		16B51CFFE5502119F9ACABA3 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CODE_SIGN_ENTITLEMENTS = SecretAgentHostsfileReader/SecretAgentHostsfileReader.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = SecretAgentHostsfileReader/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "$(TARGET_NAME)";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 Max Goedjen. All rights reserved.";
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(SECRETIVE_BASE_BUNDLE_ID).$(TARGET_NAME)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				REGISTER_APP_GROUPS = YES;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		196C8181CDE66B80AF2A6218 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CODE_SIGN_ENTITLEMENTS = SecretiveUpdater/SecretiveUpdater.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_INCOMING_NETWORK_CONNECTIONS = NO;
+				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
+				ENABLE_RESOURCE_ACCESS_AUDIO_INPUT = NO;
+				ENABLE_RESOURCE_ACCESS_BLUETOOTH = NO;
+				ENABLE_RESOURCE_ACCESS_CALENDARS = NO;
+				ENABLE_RESOURCE_ACCESS_CAMERA = NO;
+				ENABLE_RESOURCE_ACCESS_CONTACTS = NO;
+				ENABLE_RESOURCE_ACCESS_LOCATION = NO;
+				ENABLE_RESOURCE_ACCESS_PRINTING = NO;
+				ENABLE_RESOURCE_ACCESS_USB = NO;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = SecretiveUpdater/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "$(TARGET_NAME)";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2025 Max Goedjen. All rights reserved.";
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(SECRETIVE_BASE_BUNDLE_ID).$(TARGET_NAME)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				REGISTER_APP_GROUPS = YES;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		20861EB915270F7116FCB7C1 /* Test */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CODE_SIGN_ENTITLEMENTS = SecretAgentInputParser/SecretAgentInputParser.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = SecretAgentInputParser/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "$(TARGET_NAME)";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2025 Max Goedjen. All rights reserved.";
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(SECRETIVE_BASE_BUNDLE_ID).$(TARGET_NAME)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				REGISTER_APP_GROUPS = YES;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Test;
+		};
+		3E124B8B204497B2323F21C8 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = KCSSHiOS/KCSSHiOS.entitlements;
+				ENABLE_POINTER_AUTHENTICATION = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = KCSSHiOS/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = KCSSH;
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Verify your identity before using a saved SSH password.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Connect to SSH servers on your local network.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphone*]" = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphone*]" = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(SECRETIVE_BASE_BUNDLE_ID).Host";
+				PRODUCT_NAME = KCSSHiOS;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		4034678D9993E6222E094079 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = SyncCheck/SyncCheck.entitlements;
+				DEVELOPMENT_LANGUAGE = "zh-Hans";
+				"ENABLE_APP_SANDBOX[sdk=macosx*]" = YES;
+				ENABLE_ENHANCED_SECURITY = NO;
+				ENABLE_POINTER_AUTHENTICATION = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = SyncCheck/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "KCSSH Sync";
+				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphone*]" = YES;
+				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphone*]" = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(SECRETIVE_BASE_BUNDLE_ID).SyncCheck";
+				PRODUCT_NAME = SyncCheck;
+				SDKROOT = auto;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) KCSSH_SYNC_CHECK_DEBUG";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		41B5F3BE47EE0DAADDA04372 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = KCSSHiOS/KCSSHiOS.entitlements;
+				ENABLE_POINTER_AUTHENTICATION = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = KCSSHiOS/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = KCSSH;
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Verify your identity before using a saved SSH password.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Connect to SSH servers on your local network.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphone*]" = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphone*]" = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(SECRETIVE_BASE_BUNDLE_ID).Host";
+				PRODUCT_NAME = KCSSHiOS;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		47DD88C282DE8F75BE753ABC /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				AUTOMATION_APPLE_EVENTS = NO;
+				CODE_SIGN_ENTITLEMENTS = Secretive/Secretive.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				DEAD_CODE_STRIPPING = YES;
+				DEVELOPMENT_ASSET_PATHS = "\"SecretAgent/Preview Content\"";
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_INCOMING_NETWORK_CONNECTIONS = NO;
+				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
+				ENABLE_POINTER_AUTHENTICATION = NO;
+				ENABLE_PREVIEWS = YES;
+				ENABLE_RESOURCE_ACCESS_AUDIO_INPUT = NO;
+				ENABLE_RESOURCE_ACCESS_BLUETOOTH = NO;
+				ENABLE_RESOURCE_ACCESS_CALENDARS = NO;
+				ENABLE_RESOURCE_ACCESS_CAMERA = NO;
+				ENABLE_RESOURCE_ACCESS_CONTACTS = NO;
+				ENABLE_RESOURCE_ACCESS_LOCATION = NO;
+				ENABLE_RESOURCE_ACCESS_PHOTO_LIBRARY = NO;
+				ENABLE_RESOURCE_ACCESS_PRINTING = NO;
+				ENABLE_RESOURCE_ACCESS_USB = NO;
+				INFOPLIST_FILE = Secretive/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(SECRETIVE_BASE_BUNDLE_ID).SecretAgent";
+				PRODUCT_MODULE_NAME = Secretive;
+				PRODUCT_NAME = KCSSH;
+				RUNTIME_EXCEPTION_ALLOW_DYLD_ENVIRONMENT_VARIABLES = NO;
+				RUNTIME_EXCEPTION_ALLOW_JIT = NO;
+				RUNTIME_EXCEPTION_ALLOW_UNSIGNED_EXECUTABLE_MEMORY = NO;
+				RUNTIME_EXCEPTION_DEBUGGING_TOOL = NO;
+				RUNTIME_EXCEPTION_DISABLE_EXECUTABLE_PAGE_PROTECTION = NO;
+				RUNTIME_EXCEPTION_DISABLE_LIBRARY_VALIDATION = NO;
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
+			};
+			name = Debug;
+		};
+		63E640495990F8969692ABB9 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CODE_SIGN_ENTITLEMENTS = SecretiveCertificateParser/SecretiveCertificateParser.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = SecretiveCertificateParser/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "$(TARGET_NAME)";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 Max Goedjen. All rights reserved.";
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(SECRETIVE_BASE_BUNDLE_ID).$(TARGET_NAME)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				REGISTER_APP_GROUPS = YES;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		684EE43CA1643546B182AC7E /* Test */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CODE_SIGN_ENTITLEMENTS = SecretAgentHostsfileReader/SecretAgentHostsfileReader.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = SecretAgentHostsfileReader/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "$(TARGET_NAME)";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 Max Goedjen. All rights reserved.";
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(SECRETIVE_BASE_BUNDLE_ID).$(TARGET_NAME)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				REGISTER_APP_GROUPS = YES;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Test;
+		};
+		6C1B118EA3A8944C3F7158DC /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = C43740D47CDDE896CD4879AD /* Config.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				"ARCHS[sdk=iphonesimulator*]" = "$(NATIVE_ARCH_ACTUAL)";
+				"ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS[sdk=macosx*]" = YES;
+				CLANG_ANALYZER_LOCALIZABILITY_NONLOCALIZED = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = "$(KCSSH_BUILD_NUMBER)";
+				DEAD_CODE_STRIPPING = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = "$(SECRETIVE_DEVELOPMENT_TEAM)";
+				"ENABLE_ENHANCED_SECURITY[sdk=macosx*]" = YES;
+				ENABLE_POINTER_AUTHENTICATION = YES;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				"ONLY_ACTIVE_ARCH[sdk=macosx*]" = YES;
+				OTHER_SWIFT_FLAGS = "";
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				STRIP_INSTALLED_PRODUCT = NO;
+				STRIP_SWIFT_SYMBOLS = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				"SWIFT_EMIT_LOC_STRINGS[sdk=macosx*]" = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_STRICT_MEMORY_SAFETY = YES;
+				SWIFT_TREAT_WARNINGS_AS_ERRORS = YES;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		8586059561E354DAB83665FB /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CODE_SIGN_ENTITLEMENTS = SecretAgentInputParser/SecretAgentInputParser.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = SecretAgentInputParser/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "$(TARGET_NAME)";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2025 Max Goedjen. All rights reserved.";
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(SECRETIVE_BASE_BUNDLE_ID).$(TARGET_NAME)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				REGISTER_APP_GROUPS = YES;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		9F9F5B62AE16AB2BE8A77A8E /* Test */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CODE_SIGN_ENTITLEMENTS = SecretiveCertificateParser/SecretiveCertificateParser.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = SecretiveCertificateParser/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "$(TARGET_NAME)";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 Max Goedjen. All rights reserved.";
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(SECRETIVE_BASE_BUNDLE_ID).$(TARGET_NAME)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				REGISTER_APP_GROUPS = YES;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Test;
+		};
+		ABCD83956EDE32E342D67585 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CODE_SIGN_ENTITLEMENTS = SecretiveCertificateParser/SecretiveCertificateParser.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = SecretiveCertificateParser/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "$(TARGET_NAME)";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 Max Goedjen. All rights reserved.";
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(SECRETIVE_BASE_BUNDLE_ID).$(TARGET_NAME)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				REGISTER_APP_GROUPS = YES;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		AF4689144D9D758D72CA50C7 /* Test */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = KCSSHiOS/KCSSHiOS.entitlements;
+				ENABLE_POINTER_AUTHENTICATION = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = KCSSHiOS/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = KCSSH;
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Verify your identity before using a saved SSH password.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Connect to SSH servers on your local network.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphone*]" = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphone*]" = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(SECRETIVE_BASE_BUNDLE_ID).Host";
+				PRODUCT_NAME = KCSSHiOS;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Test;
+		};
+		AF7B593C15F6D305CFC6685D /* Test */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CODE_SIGN_ENTITLEMENTS = SecretiveUpdater/SecretiveUpdater.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_INCOMING_NETWORK_CONNECTIONS = NO;
+				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
+				ENABLE_RESOURCE_ACCESS_AUDIO_INPUT = NO;
+				ENABLE_RESOURCE_ACCESS_BLUETOOTH = NO;
+				ENABLE_RESOURCE_ACCESS_CALENDARS = NO;
+				ENABLE_RESOURCE_ACCESS_CAMERA = NO;
+				ENABLE_RESOURCE_ACCESS_CONTACTS = NO;
+				ENABLE_RESOURCE_ACCESS_LOCATION = NO;
+				ENABLE_RESOURCE_ACCESS_PRINTING = NO;
+				ENABLE_RESOURCE_ACCESS_USB = NO;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = SecretiveUpdater/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "$(TARGET_NAME)";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2025 Max Goedjen. All rights reserved.";
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(SECRETIVE_BASE_BUNDLE_ID).$(TARGET_NAME)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				REGISTER_APP_GROUPS = YES;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Test;
+		};
+		BF9978A6AB0A75FBF1904107 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				AUTOMATION_APPLE_EVENTS = NO;
+				CODE_SIGN_ENTITLEMENTS = Secretive/Secretive.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				DEAD_CODE_STRIPPING = YES;
+				DEVELOPMENT_ASSET_PATHS = "\"SecretAgent/Preview Content\"";
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_INCOMING_NETWORK_CONNECTIONS = NO;
+				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
+				ENABLE_POINTER_AUTHENTICATION = NO;
+				ENABLE_PREVIEWS = YES;
+				ENABLE_RESOURCE_ACCESS_AUDIO_INPUT = NO;
+				ENABLE_RESOURCE_ACCESS_BLUETOOTH = NO;
+				ENABLE_RESOURCE_ACCESS_CALENDARS = NO;
+				ENABLE_RESOURCE_ACCESS_CAMERA = NO;
+				ENABLE_RESOURCE_ACCESS_CONTACTS = NO;
+				ENABLE_RESOURCE_ACCESS_LOCATION = NO;
+				ENABLE_RESOURCE_ACCESS_PHOTO_LIBRARY = NO;
+				ENABLE_RESOURCE_ACCESS_PRINTING = NO;
+				ENABLE_RESOURCE_ACCESS_USB = NO;
+				INFOPLIST_FILE = Secretive/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(SECRETIVE_BASE_BUNDLE_ID).SecretAgent";
+				PRODUCT_MODULE_NAME = Secretive;
+				PRODUCT_NAME = KCSSH;
+				RUNTIME_EXCEPTION_ALLOW_DYLD_ENVIRONMENT_VARIABLES = NO;
+				RUNTIME_EXCEPTION_ALLOW_JIT = NO;
+				RUNTIME_EXCEPTION_ALLOW_UNSIGNED_EXECUTABLE_MEMORY = NO;
+				RUNTIME_EXCEPTION_DEBUGGING_TOOL = NO;
+				RUNTIME_EXCEPTION_DISABLE_EXECUTABLE_PAGE_PROTECTION = NO;
+				RUNTIME_EXCEPTION_DISABLE_LIBRARY_VALIDATION = NO;
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
+			};
+			name = Release;
+		};
+		D2EC4E9BE39E24770C38C29A /* Test */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = SyncCheck/SyncCheck.entitlements;
+				DEVELOPMENT_LANGUAGE = "zh-Hans";
+				"ENABLE_APP_SANDBOX[sdk=macosx*]" = YES;
+				ENABLE_ENHANCED_SECURITY = NO;
+				ENABLE_POINTER_AUTHENTICATION = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = SyncCheck/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "KCSSH Sync";
+				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphone*]" = YES;
+				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphone*]" = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(SECRETIVE_BASE_BUNDLE_ID).SyncCheck";
+				PRODUCT_NAME = SyncCheck;
+				SDKROOT = auto;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Test;
+		};
+		D48C77B59499A2E9BB8CF9C9 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = C43740D47CDDE896CD4879AD /* Config.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				"ARCHS[sdk=iphonesimulator*]" = "$(NATIVE_ARCH_ACTUAL)";
+				"ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS[sdk=macosx*]" = YES;
+				CLANG_ANALYZER_LOCALIZABILITY_NONLOCALIZED = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = "$(KCSSH_BUILD_NUMBER)";
+				DEAD_CODE_STRIPPING = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = "$(SECRETIVE_DEVELOPMENT_TEAM)";
+				"ENABLE_ENHANCED_SECURITY[sdk=macosx*]" = YES;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_POINTER_AUTHENTICATION = YES;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				OTHER_SWIFT_FLAGS = "";
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				STRIP_INSTALLED_PRODUCT = NO;
+				STRIP_SWIFT_SYMBOLS = NO;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				"SWIFT_EMIT_LOC_STRINGS[sdk=macosx*]" = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_STRICT_MEMORY_SAFETY = YES;
+				SWIFT_TREAT_WARNINGS_AS_ERRORS = YES;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		D4C6C42244C973F6ACD6A69F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CODE_SIGN_ENTITLEMENTS = SecretAgentHostsfileReader/SecretAgentHostsfileReader.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = SecretAgentHostsfileReader/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "$(TARGET_NAME)";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 Max Goedjen. All rights reserved.";
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(SECRETIVE_BASE_BUNDLE_ID).$(TARGET_NAME)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				REGISTER_APP_GROUPS = YES;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		D7E05ABABEBFE15A27375378 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = SyncCheck/SyncCheck.entitlements;
+				DEVELOPMENT_LANGUAGE = "zh-Hans";
+				"ENABLE_APP_SANDBOX[sdk=macosx*]" = YES;
+				ENABLE_ENHANCED_SECURITY = NO;
+				ENABLE_POINTER_AUTHENTICATION = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = SyncCheck/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "KCSSH Sync";
+				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphone*]" = YES;
+				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphone*]" = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(SECRETIVE_BASE_BUNDLE_ID).SyncCheck";
+				PRODUCT_NAME = SyncCheck;
+				SDKROOT = auto;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		DF88E62CC3A5C5EACF9EC5ED /* Test */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				AUTOMATION_APPLE_EVENTS = NO;
+				CODE_SIGN_ENTITLEMENTS = Secretive/Secretive.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				DEAD_CODE_STRIPPING = YES;
+				DEVELOPMENT_ASSET_PATHS = "\"SecretAgent/Preview Content\"";
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_INCOMING_NETWORK_CONNECTIONS = NO;
+				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
+				ENABLE_POINTER_AUTHENTICATION = NO;
+				ENABLE_PREVIEWS = YES;
+				ENABLE_RESOURCE_ACCESS_AUDIO_INPUT = NO;
+				ENABLE_RESOURCE_ACCESS_BLUETOOTH = NO;
+				ENABLE_RESOURCE_ACCESS_CALENDARS = NO;
+				ENABLE_RESOURCE_ACCESS_CAMERA = NO;
+				ENABLE_RESOURCE_ACCESS_CONTACTS = NO;
+				ENABLE_RESOURCE_ACCESS_LOCATION = NO;
+				ENABLE_RESOURCE_ACCESS_PHOTO_LIBRARY = NO;
+				ENABLE_RESOURCE_ACCESS_PRINTING = NO;
+				ENABLE_RESOURCE_ACCESS_USB = NO;
+				INFOPLIST_FILE = Secretive/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(SECRETIVE_BASE_BUNDLE_ID).SecretAgent";
+				PRODUCT_MODULE_NAME = Secretive;
+				PRODUCT_NAME = KCSSH;
+				RUNTIME_EXCEPTION_ALLOW_DYLD_ENVIRONMENT_VARIABLES = NO;
+				RUNTIME_EXCEPTION_ALLOW_JIT = NO;
+				RUNTIME_EXCEPTION_ALLOW_UNSIGNED_EXECUTABLE_MEMORY = NO;
+				RUNTIME_EXCEPTION_DEBUGGING_TOOL = NO;
+				RUNTIME_EXCEPTION_DISABLE_EXECUTABLE_PAGE_PROTECTION = NO;
+				RUNTIME_EXCEPTION_DISABLE_LIBRARY_VALIDATION = NO;
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
+			};
+			name = Test;
+		};
+		F6F40BCC020A332D32F75076 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CODE_SIGN_ENTITLEMENTS = SecretAgentInputParser/SecretAgentInputParser.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = SecretAgentInputParser/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "$(TARGET_NAME)";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2025 Max Goedjen. All rights reserved.";
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(SECRETIVE_BASE_BUNDLE_ID).$(TARGET_NAME)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				REGISTER_APP_GROUPS = YES;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		FB40E1717DE98D88DBB468BF /* Test */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = C43740D47CDDE896CD4879AD /* Config.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				"ARCHS[sdk=iphonesimulator*]" = "$(NATIVE_ARCH_ACTUAL)";
+				"ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS[sdk=macosx*]" = YES;
+				CLANG_ANALYZER_LOCALIZABILITY_NONLOCALIZED = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = "$(KCSSH_BUILD_NUMBER)";
+				DEAD_CODE_STRIPPING = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = "$(SECRETIVE_DEVELOPMENT_TEAM)";
+				"ENABLE_ENHANCED_SECURITY[sdk=macosx*]" = YES;
+				ENABLE_POINTER_AUTHENTICATION = YES;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				OTHER_SWIFT_FLAGS = "";
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				STRIP_INSTALLED_PRODUCT = NO;
+				STRIP_SWIFT_SYMBOLS = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				"SWIFT_EMIT_LOC_STRINGS[sdk=macosx*]" = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_STRICT_MEMORY_SAFETY = YES;
+				SWIFT_TREAT_WARNINGS_AS_ERRORS = YES;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Test;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		0689E5F590C9B354F841E875 /* Build configuration list for PBXNativeTarget "SecretiveCertificateParser" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				ABCD83956EDE32E342D67585 /* Debug */,
+				63E640495990F8969692ABB9 /* Release */,
+				9F9F5B62AE16AB2BE8A77A8E /* Test */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		2B3435D19A0C2D7CB890DDD8 /* Build configuration list for PBXNativeTarget "KCSSHMac" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				47DD88C282DE8F75BE753ABC /* Debug */,
+				BF9978A6AB0A75FBF1904107 /* Release */,
+				DF88E62CC3A5C5EACF9EC5ED /* Test */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		44676DBEAF3F25601BA757AE /* Build configuration list for PBXNativeTarget "KCSSHiOS" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				3E124B8B204497B2323F21C8 /* Debug */,
+				41B5F3BE47EE0DAADDA04372 /* Release */,
+				AF4689144D9D758D72CA50C7 /* Test */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		4CB2A32D9866ACB1EEF28C36 /* Build configuration list for PBXProject "KCSSH" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				6C1B118EA3A8944C3F7158DC /* Debug */,
+				D48C77B59499A2E9BB8CF9C9 /* Release */,
+				FB40E1717DE98D88DBB468BF /* Test */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		5D39C4802B4F67A77EAE763A /* Build configuration list for PBXNativeTarget "SecretAgentInputParser" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				8586059561E354DAB83665FB /* Debug */,
+				F6F40BCC020A332D32F75076 /* Release */,
+				20861EB915270F7116FCB7C1 /* Test */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		B1B0F897B343F43D4FCCF318 /* Build configuration list for PBXNativeTarget "SecretAgentHostsfileReader" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				16B51CFFE5502119F9ACABA3 /* Debug */,
+				D4C6C42244C973F6ACD6A69F /* Release */,
+				684EE43CA1643546B182AC7E /* Test */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		BA11A16E13116B937D4AF7D0 /* Build configuration list for PBXNativeTarget "SecretiveUpdater" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				196C8181CDE66B80AF2A6218 /* Debug */,
+				167AB3A7D2B845CCA4A417EA /* Release */,
+				AF7B593C15F6D305CFC6685D /* Test */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		C3DBBF18B6973F4380D7A46C /* Build configuration list for PBXNativeTarget "SyncCheck" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4034678D9993E6222E094079 /* Debug */,
+				D7E05ABABEBFE15A27375378 /* Release */,
+				D2EC4E9BE39E24770C38C29A /* Test */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		48019737457DE603B63393B3 /* XCLocalSwiftPackageReference "Packages" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		0F2E6E0D0AF6C4BD85624012 /* Brief */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = Brief;
+		};
+		107389AA11B6DB1E8365E780 /* Formatters */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = Formatters;
+		};
+		1A2AD1C4D9D5DBBDC94478BA /* SecretKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = SecretKit;
+		};
+		235D75B209F57ED28E0DECA9 /* Common */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = Common;
+		};
+		2785D2853F4E05E6A84DA989 /* XPCWrappers */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = XPCWrappers;
+		};
+		4DA32011A387BB5E4AF4D9E3 /* SettingsKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = SettingsKit;
+		};
+		663EE7330278975C7053C00E /* Formatters */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = Formatters;
+		};
+		68FC13DA99387885922EAE99 /* SecureEnclaveSecretKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = SecureEnclaveSecretKit;
+		};
+		6D7E7BCA5E3A401A2C04E86B /* SSHProtocolKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = SSHProtocolKit;
+		};
+		7E9F803B7C843A94E34EFB4C /* Formatters */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = Formatters;
+		};
+		883DFF6AC06255472DEF380C /* SSHClient */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = SSHClient;
+		};
+		894C3FA90CED685E8153605A /* SecretKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = SecretKit;
+		};
+		8CFD9CFC5A461945AF706167 /* VaultKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = VaultKit;
+		};
+		9BBC1E1E56DA771A807A87F3 /* SSHClient */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = SSHClient;
+		};
+		9E506BA0F18176B6B25FFC57 /* SecretAgentKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = SecretAgentKit;
+		};
+		A2A9B355F6BCC42F39120865 /* CertificateKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = CertificateKit;
+		};
+		C22C83C682B820808682BC3A /* XPCWrappers */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = XPCWrappers;
+		};
+		CE47839B3B852008A4CEE50E /* SharedXPCServices */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = SharedXPCServices;
+		};
+		DA2B27219CA5457B3B4E0B19 /* VaultKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = VaultKit;
+		};
+		DDC5972A1CEE52668893F240 /* Brief */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = Brief;
+		};
+		E398F44BCF2E98F87465D90F /* SSHProtocolKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = SSHProtocolKit;
+		};
+		E7E56D8C4C21CD9196BC362B /* SecretAgentKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = SecretAgentKit;
+		};
+		F8C2E45F27649A3ABDB58DBF /* XPCWrappers */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = XPCWrappers;
+		};
+		F9F6293A23FB9CF8B68F002D /* XPCWrappers */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = XPCWrappers;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = B26E686227E94AF742EE34A9 /* Project object */;
+}

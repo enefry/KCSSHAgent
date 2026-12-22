@@ -62,10 +62,4 @@ struct SecretDetailView<SecretType: Secret>: View {
         }
         .frame(minHeight: 200, maxHeight: .infinity)
     }
-
-
 }
-
-//#Preview {
-//    SecretDetailView(secret: Preview.Secret(name: "Demonstration Secret"))
-//}

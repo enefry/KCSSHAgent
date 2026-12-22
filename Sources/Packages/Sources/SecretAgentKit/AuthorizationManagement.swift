@@ -197,10 +197,15 @@ extension AuthenticationHandler {
         if !remove, case .exact(_, let target) = rule.scope, !target.isValid {
             throw PolicyFailure.invalid
         }
-        let action = remove ? String(localized: .policyRemove) :
-            rule.decision == .deny ? String(localized: .policyDeny) :
-            rule.decision == .ask ? String(localized: .policyAsk) : String(localized: .policyAllow(minutes: rule.decision.rawValue))
-        let type = rule.scope.operation == .login ? String(localized: .approvalLogin) : String(localized: .approvalSignature)
+        let action: String
+        if remove {
+            action = String(appLocalized: .policyRemove)
+        } else if rule.decision.rawValue > 0 && rule.decision.rawValue <= PolicyDecision.oneHour.rawValue {
+            action = String(appLocalized: .policyAllow(minutes: rule.decision.rawValue))
+        } else {
+            action = rule.decision.title
+        }
+        let type = rule.scope.operation == .login ? String(appLocalized: .approvalLogin) : String(appLocalized: .approvalSignature)
         let reason = [action, rule.application.identifier, type, ApprovalRange(rule.scope).displayName,
                       rule.scope.key?.fingerprint].compactMap { $0 }.joined(separator: " · ")
         try await manage(reason, verify: {
@@ -227,7 +232,7 @@ extension AuthenticationHandler {
 
     public func reviewChanges(_ ids: Set<UUID>, allow: Bool) async throws {
         let selection = snapshot.pending.filter { ids.contains($0.id) }
-        let action = allow ? String(localized: .manageApproveChanges) : String(localized: .manageKeep)
+        let action = allow ? String(appLocalized: .manageApproveChanges) : String(appLocalized: .manageKeep)
         try await manage("\(action) · \(selection.count)") { state in
             guard state.pending.filter({ ids.contains($0.id) }) == selection else { throw PolicyFailure.stale }
             try state.review(ids, allow: allow)
@@ -238,7 +243,7 @@ extension AuthenticationHandler {
                                 available: () -> Set<PolicyKey>) async throws {
         let members = group.head.members.union(keys)
         let preview = Set(displayed.impacts(group: group.id, members: members))
-        try await manage(String(localized: .manageLocalMembers) + " · " + group.id.uuidString) { state in
+        try await manage(String(appLocalized: .manageLocalMembers) + " · " + group.id.uuidString) { state in
             let current = AuthorizationCatalog(state)
             guard keys.isSubset(of: available()), current.groups.contains(group),
                   Set(current.impacts(group: group.id, members: members)) == preview else { throw PolicyFailure.stale }

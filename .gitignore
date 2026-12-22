@@ -93,6 +93,8 @@ iOSInjectionProject/
 Archive.xcarchive
 .DS_Store
 contents.xcworkspacedata
+!Sources/KCSSH.xcodeproj/project.xcworkspace/contents.xcworkspacedata
+!Sources/KCSSH.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
 
 # Per-User Configs
 

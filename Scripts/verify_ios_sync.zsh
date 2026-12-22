@@ -15,7 +15,7 @@ action=${1:-run}
 
 buildVerifier() {
     local target=$1 destination=$2
-    if ! xcodebuild -project Sources/SyncCheck.xcodeproj -scheme SyncCheck -configuration Debug \
+    if ! xcodebuild -project Sources/KCSSH.xcodeproj -scheme SyncCheck -configuration Debug \
         -derivedDataPath "$derived" -destination "$destination" build > "$logs/sync-$target.log" 2>&1; then
         tail -25 "$logs/sync-$target.log" >&2
         return 1

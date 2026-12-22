@@ -31,11 +31,11 @@ struct KeyDetailView: View {
                 }
             }
             Section(.keyDetails) {
-                value(String(localized: .keyFingerprint), text: key.fingerprint)
+                value(String(appLocalized: .keyFingerprint), text: key.fingerprint)
                 if entry.enabled && runtime.publicationError == nil {
-                    value(String(localized: .secretDetailPublicKeyPathLabel), text: publicPath, truncate: true)
+                    value(String(appLocalized: .secretDetailPublicKeyPathLabel), text: publicPath, truncate: true)
                 }
-                DisclosureGroup(String(localized: .keyOpenssh)) {
+                DisclosureGroup(String(appLocalized: .keyOpenssh)) {
                     Text(key.openSSH).font(.system(.callout, design: .monospaced))
                         .textSelection(.enabled)
                 }
@@ -45,12 +45,12 @@ struct KeyDetailView: View {
             }
             Section(.keyNotes) {
                 HStack(alignment: .firstTextBaseline) {
-                    fieldLabel(String(localized: .keyPlainNote))
-                    Text(entry.note.isEmpty ? String(localized: .keyNone) : entry.note).textSelection(.enabled)
+                    fieldLabel(String(appLocalized: .keyPlainNote))
+                    Text(entry.note.isEmpty ? String(appLocalized: .keyNone) : entry.note).textSelection(.enabled)
                 }
                 HStack {
-                    fieldLabel(String(localized: .keySecretNote))
-                    Text(entry.hasSecretNote ? String(localized: .keyEncrypted) : String(localized: .keyNone)).foregroundStyle(.secondary)
+                    fieldLabel(String(appLocalized: .keySecretNote))
+                    Text(entry.hasSecretNote ? String(appLocalized: .keyEncrypted) : String(appLocalized: .keyNone)).foregroundStyle(.secondary)
                     Spacer()
                     if entry.hasSecretNote {
                         Button(.keyVerifyView, systemImage: "lock") { edit(.reveal(entry)) }
@@ -71,7 +71,7 @@ struct KeyDetailView: View {
     private var actions: some View {
         HStack(spacing: 10) {
             if entry.enabled {
-                Button(.keyCopyPublic, systemImage: "doc.on.doc") { copy(key.openSSH, label: String(localized: .secretDetailPublicKeyLabel)) }
+                Button(.keyCopyPublic, systemImage: "doc.on.doc") { navigation.copy(key.openSSH, label: String(appLocalized: .secretDetailPublicKeyLabel)) }
                     .buttonStyle(.borderedProminent)
             }
             Button(.secretListEditButton) { edit(.edit(entry)) }
@@ -83,8 +83,8 @@ struct KeyDetailView: View {
                 if entry.enabled { Button(.keyDisable) { edit(.disable(entry)) } }
                 Button(.keyDelete, role: .destructive) { edit(.delete(entry)) }
             } label: {
-                Label(String(localized: .keyMore), systemImage: "ellipsis").labelStyle(.iconOnly)
-            }.menuIndicator(.hidden).fixedSize().help(String(localized: .keyMoreHelp))
+                Label(String(appLocalized: .keyMore), systemImage: "ellipsis").labelStyle(.iconOnly)
+            }.menuIndicator(.hidden).fixedSize().help(String(appLocalized: .keyMoreHelp))
         }.controlSize(.large).fixedSize()
     }
 
@@ -109,16 +109,18 @@ struct KeyDetailView: View {
                 .lineLimit(truncate ? 1 : nil).truncationMode(.middle).help(text).textSelection(.enabled)
             Spacer()
             if entry.enabled {
-                Button(.keyCopy(field: label), systemImage: "doc.on.doc") { copy(text, label: label) }
-                    .labelStyle(.iconOnly).buttonStyle(.borderless).help(String(localized: .keyCopy(field: label)))
+                Button(.keyCopy(field: label), systemImage: "doc.on.doc") { navigation.copy(text, label: label) }
+                    .labelStyle(.iconOnly).buttonStyle(.borderless).help(String(appLocalized: .keyCopy(field: label)))
             }
         }
     }
 
     private func edit(_ action: VaultAction) { navigation.editor = .vault(action) }
+}
 
-    private func copy(_ value: String, label: String) {
+extension WorkspaceNavigation {
+    func copy(_ value: String, label: String) {
         NSPasteboard.general.clearContents()
-        navigation.status = NSPasteboard.general.setString(value, forType: .string) ? String(localized: .keyCopied(field: label)) : String(localized: .keyCopyFailure)
+        status = NSPasteboard.general.setString(value, forType: .string) ? String(appLocalized: .keyCopied(field: label)) : String(appLocalized: .keyCopyFailure)
     }
 }

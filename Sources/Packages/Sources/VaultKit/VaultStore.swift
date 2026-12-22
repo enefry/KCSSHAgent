@@ -11,7 +11,7 @@ struct AuthenticationReference: @unchecked Sendable { let value: LAContext }
 /// No API returns a private key, password or vault root to another process.
 @Observable @MainActor public final class VaultStore: SecretStore {
     public let id = UUID()
-    public let name = String(localized: .workspaceIcloud)
+    public var name: String { String(appLocalized: .workspaceIcloud) }
     public var isAvailable: Bool { lastError == nil }
     public private(set) var snapshot = VaultSnapshot.empty
     public private(set) var lastError: String?
@@ -22,6 +22,14 @@ struct AuthenticationReference: @unchecked Sendable { let value: LAContext }
     public private(set) var groupSyncError: String?
     public var onKeysRevoked: (([VaultSecret]) -> Void)?
     public var onInvalidated: (() -> Void)?
+    #if os(macOS)
+    public var prepareVaultRetirement: ((String) throws -> @MainActor () throws -> Void)?
+
+    public func rebuildPlan() async throws -> VaultRebuildPlan {
+        guard operation == nil else { throw VaultError.busy }
+        return try await repository.rebuildPlan(expected: requireHeader())
+    }
+    #endif
     public var requestPassword: ((String) async throws -> String)?
     private let repository: VaultRepository
     private var version = UUID()
@@ -44,6 +52,18 @@ struct AuthenticationReference: @unchecked Sendable { let value: LAContext }
                                                                     valueOptions: .strongMemory)
     public init() { repository = VaultRepository() }
     init(storage: any VaultStorage) { repository = VaultRepository(storage: storage) }
+
+    package func passwordCheckDigest() async throws -> Data {
+        try await repository.passwordCheckDigest()
+    }
+
+    package func verifyPassword(_ password: String, expected: Data) async throws {
+        guard operation == nil else { throw VaultError.busy }
+        let generation = version
+        try await repository.verifyPassword(password, expected: expected)
+        try Task.checkCancellation()
+        guard generation == version else { throw VaultError.revoked }
+    }
 
     public func lock() {
         version = UUID()
@@ -144,12 +164,19 @@ struct AuthenticationReference: @unchecked Sendable { let value: LAContext }
     public enum ManagementOutput: Sendable {
         case note(String)
         case backup(KeyBackup)
+        case batchBackup(KeyBatchBackup)
+        case restoredCount(Int)
     }
 
     public enum Command: Sendable {
         case backup(VaultSecret, password: String)
+        case backupBatch([VaultSecret])
+        case restoreBatch(KeyBatchBackup, sourcePassword: String, confirmedFingerprints: [String])
         case restore(KeyBackup, password: String, confirmedFingerprint: String)
         case initialize(String)
+        #if os(macOS)
+        case rebuild(VaultRebuildPlan, newPassword: String)
+        #endif
         case changePassword(String, String)
         case remember(DeviceMode, String)
         case forget
@@ -206,7 +233,7 @@ struct AuthenticationReference: @unchecked Sendable { let value: LAContext }
         } onCancel: { if !revoking { work.cancel() } }
         operation = nil
         switch command {
-        case .reveal, .backup:
+        case .reveal, .backup, .backupBatch:
             try Task.checkCancellation()
             guard before == version else { throw VaultError.revoked }
             return try result.get()
@@ -242,24 +269,42 @@ struct AuthenticationReference: @unchecked Sendable { let value: LAContext }
         }
         func enroll(_ mode: DeviceMode, expected: Data, password: String) async throws {
             try check()
-            try await authenticate(context, reason: String(localized: .vaultReasonQuick), biometric: mode == .currentBiometrics)
+            try await authenticate(context, reason: String(appLocalized: .vaultReasonQuick), biometric: mode == .currentBiometrics)
             try check()
             try await repository.enroll(mode, expected: expected, password: password, context: AuthenticationReference(value: context))
         }
         func offerEnrollment(_ password: String, expected: Data) async {
             guard let mode = rememberOnSuccess else { return }
             do { try await enroll(mode, expected: expected, password: password) }
-            catch { enrollmentWarning = String(localized: .vaultEnrollmentWarning) }
+            catch { enrollmentWarning = String(appLocalized: .vaultEnrollmentWarning) }
         }
         switch command {
         case .initialize(let password):
             let expected = try await repository.initialize(password: password)
             await offerEnrollment(password, expected: expected)
+        #if os(macOS)
+        case .rebuild(let plan, let newPassword):
+            guard try requireHeader() == plan.header else { throw VaultError.conflict }
+            let fresh = try await repository.prepareRebuild(password: newPassword)
+            try check()
+            try await authenticate(context, reason: String(appLocalized: .vaultRebuild),
+                                   biometric: password == nil && snapshot.mode == .currentBiometrics)
+            try check()
+            let master = try await repository.unlock(expected: plan.header, password: password,
+                                                       context: AuthenticationReference(value: context))
+            try check()
+            let retirePolicy = try prepareVaultRetirement?(plan.vault)
+            try await repository.clearForRebuild(plan, master: master)
+            do {
+                try retirePolicy?()
+                _ = try await repository.install(fresh)
+            } catch { throw VaultError.rebuildIncomplete }
+        #endif
         case .remember(let mode, let password):
             try await enroll(mode, expected: requireHeader(), password: password)
         case .changePassword(let old, let new):
             let expected = try requireHeader()
-            try await authenticate(context, reason: String(localized: .vaultReasonPassword))
+            try await authenticate(context, reason: String(appLocalized: .vaultReasonPassword))
             try check()
             try await repository.changePassword(expected: expected, old: old, new: new)
         default:
@@ -269,16 +314,19 @@ struct AuthenticationReference: @unchecked Sendable { let value: LAContext }
             case .backup(let key, let passphrase):
                 guard let password, password != passphrase, passphrase.count >= 12, passphrase.utf8.count <= 1024
                 else { throw VaultError.backupPassword }
-                reason = String(localized: .vaultReasonBackup(fingerprint: key.fingerprint))
-            case .restore:
-                guard password != nil else { throw VaultError.locked }
-                reason = String(localized: .vaultReasonRestore)
-            case .reveal: reason = String(localized: .vaultReveal)
-            case .retryDeletions: reason = String(localized: .vaultReasonCleanup)
-            case .delete: reason = String(localized: .vaultReasonDelete)
-            case .enable: reason = String(localized: .vaultReasonEnable)
-            case .edit, .saveGroup, .mergeGroup, .resolveGroup, .revealGroups: reason = String(localized: .vaultReasonEdit)
-            default: reason = String(localized: .vaultReasonCreate)
+                reason = String(appLocalized: .vaultReasonBackup(fingerprint: key.fingerprint))
+            case .backupBatch(let selected):
+                guard let password, !password.isEmpty else { throw VaultError.locked }
+                reason = String(appLocalized: .vaultReasonBackup(fingerprint: "iCloud × \(selected.count)"))
+            case .restore, .restoreBatch:
+                guard let password, !password.isEmpty else { throw VaultError.locked }
+                reason = String(appLocalized: .vaultReasonRestore)
+            case .reveal: reason = String(appLocalized: .vaultReveal)
+            case .retryDeletions: reason = String(appLocalized: .vaultReasonCleanup)
+            case .delete: reason = String(appLocalized: .vaultReasonDelete)
+            case .enable: reason = String(appLocalized: .vaultReasonEnable)
+            case .edit, .saveGroup, .mergeGroup, .resolveGroup, .revealGroups: reason = String(appLocalized: .vaultReasonEdit)
+            default: reason = String(appLocalized: .vaultReasonCreate)
             }
             let passwordConfirms: Bool = switch command {
             case .create, .enable: password != nil
@@ -288,6 +336,12 @@ struct AuthenticationReference: @unchecked Sendable { let value: LAContext }
                 try await authenticate(context, reason: reason, biometric: password == nil && snapshot.mode == .currentBiometrics)
             }
             try check()
+            if case .backupBatch(let selected) = command {
+                guard let password else { throw VaultError.locked }
+                let archive = try await repository.backupBatch(selected, expected: expected, password: password)
+                try check()
+                return .batchBackup(archive)
+            }
             let master = try await repository.unlock(expected: expected, password: password, context: AuthenticationReference(value: context))
             try check()
             switch command {
@@ -310,6 +364,10 @@ struct AuthenticationReference: @unchecked Sendable { let value: LAContext }
             case .restore(let backup, let passphrase, let fingerprint):
                 try await repository.restore(backup, master: master, expected: expected,
                                              password: passphrase, confirmedFingerprint: fingerprint)
+            case .restoreBatch(let archive, let sourcePassword, let fingerprints):
+                let count = try await repository.restoreBatch(archive, master: master, expected: expected,
+                                                              password: sourcePassword, confirmedFingerprints: fingerprints)
+                return .restoredCount(count)
             case .delete(let secret):
                 withdraw(secret)
                 try await repository.delete(secret, master: master, expected: expected)
@@ -344,9 +402,15 @@ struct AuthenticationReference: @unchecked Sendable { let value: LAContext }
     }
 
     public func preparePassword(for secret: VaultSecret, context: LAContext, reason: String) async throws -> Bool {
+        guard let requestPassword else { throw VaultError.locked }
+        return try await preparePassword(for: secret, context: context, reason: reason, prompt: requestPassword)
+    }
+
+    private func preparePassword(for secret: VaultSecret, context: LAContext, reason: String,
+                                 prompt requestPassword: (String) async throws -> String) async throws -> Bool {
         let generation = version
         let expected = try requireHeader()
-        guard snapshot.mode == .password, let requestPassword else { throw VaultError.locked }
+        guard snapshot.mode == .password else { throw VaultError.locked }
         let password = try await requestPassword(reason)
         try Task.checkCancellation()
         guard generation == version, secrets.contains(secret) else { throw VaultError.revoked }
@@ -356,6 +420,63 @@ struct AuthenticationReference: @unchecked Sendable { let value: LAContext }
         guard generation == version, secrets.contains(secret) else { throw VaultError.revoked }
         signingAccess.setObject(SigningAccess(secret: secret, field: field), forKey: context)
         return true
+    }
+
+    // Used when there is no local Agent socket (iOS). Binds each unlock to a single key,
+    // enables it in the same pass on first use, and releases all material immediately after signing.
+    package func signForTerminal(_ data: Data, fingerprint: String, enableReason: String, signReason: String,
+                                 prompt: @escaping @MainActor @Sendable (String) async throws -> String) async throws -> (VaultSecret, Data) {
+        guard operation == nil else { throw VaultError.busy }
+        await reloadSecrets()
+        guard lastError == nil else { throw VaultError.missing }
+        let matches = snapshot.entries.filter { $0.secret.fingerprint == fingerprint }
+        guard matches.count == 1, let entry = matches.first else { throw VaultError.revoked }
+        let context = LAContext()
+        defer { invalidate(context); context.invalidate() }
+        if !entry.enabled {
+            let generation = version
+            let expected = try requireHeader()
+            let password = try await prompt(enableReason)
+            try Task.checkCancellation()
+            guard operation == nil else { throw VaultError.busy }
+            guard generation == version else { throw VaultError.revoked }
+            let reference = AuthenticationReference(value: context)
+            let work = Task { () throws -> (VaultSecret, Data) in
+                let master = try await repository.unlock(expected: expected, password: password, context: reference)
+                try Task.checkCancellation()
+                guard generation == version else { throw VaultError.revoked }
+                try await repository.enable([entry.secret], master: master, expected: expected)
+                let field = try await repository.signingField(entry.secret, master: master, expected: expected)
+                try Task.checkCancellation()
+                guard generation == version else { throw VaultError.revoked }
+                let signature = try await repository.sign(data, secret: entry.secret, field: field, expected: expected)
+                guard generation == version else { throw VaultError.revoked }
+                return (entry.secret, signature)
+            }
+            let placeholder = Task<ManagementOutput?, any Error> { _ = try await work.value; return nil }
+            operation = placeholder
+            let outcome = await withTaskCancellationHandler {
+                await work.result
+            } onCancel: { work.cancel() }
+            _ = await placeholder.result
+            operation = nil
+            await reloadSecrets()
+            try Task.checkCancellation()
+            guard generation == version else { throw VaultError.revoked }
+            let (signedSecret, signature) = try outcome.get()
+            guard secrets.contains(signedSecret) else { throw VaultError.revoked }
+            return (signedSecret, signature)
+        }
+        let key = entry.secret
+        guard secrets.contains(key) else { throw VaultError.revoked }
+        if snapshot.mode == .password {
+            _ = try await preparePassword(for: key, context: context, reason: signReason, prompt: prompt)
+        } else {
+            try await authenticate(context, reason: signReason, biometric: snapshot.mode == .currentBiometrics)
+        }
+        try Task.checkCancellation()
+        let signature = try await sign(data, using: key, reference: AuthenticationReference(value: context))
+        return (key, signature)
     }
 
     nonisolated public func sign(data: Data, with secret: VaultSecret, for provenance: SigningRequestProvenance,

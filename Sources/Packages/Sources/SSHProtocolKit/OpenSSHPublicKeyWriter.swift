@@ -48,7 +48,11 @@ public struct OpenSSHPublicKeyWriter: Sendable {
     /// Generates an OpenSSH MD5 fingerprint string.
     /// - Returns: OpenSSH MD5 fingerprint string.
     public func openSSHMD5Fingerprint<SecretType: Secret>(secret: SecretType) -> String {
-        Insecure.MD5.hash(data: data(secret: secret)).formatted(.hex(separator: ":"))
+        openSSHMD5Fingerprint(blob: data(secret: secret))
+    }
+
+    public func openSSHMD5Fingerprint(blob: Data) -> String {
+        Insecure.MD5.hash(data: blob).formatted(.hex(separator: ":"))
     }
 
     public func comment<SecretType: Secret>(secret: SecretType) -> String {

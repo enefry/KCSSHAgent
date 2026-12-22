@@ -28,6 +28,15 @@ enum PrivateKeychain {
         if let agent = AgentKeychain.accessGroup {
             group = agent
         } else {
+            #if os(iOS)
+            if let bundle = Bundle.main.bundleIdentifier, bundle.hasSuffix(".Host"),
+               let own = Bundle.main.object(forInfoDictionaryKey: "KCSSHClientGroup") as? String,
+               own.hasSuffix("." + bundle), !own.contains("$") {
+                // Match the Mac Agent namespace. The system enforces the signed access group.
+                group = String(own.dropLast(5)) + ".SecretAgent"
+                return attributes(group: group, service: service, sync: sync, id: id)
+            }
+            #endif
             #if DEBUG
             // The standalone verifier has its own app ID on both platforms.
             // It may only open the disposable verification namespace.
@@ -40,6 +49,10 @@ enum PrivateKeychain {
             throw VaultError.signing
             #endif
         }
+        return attributes(group: group, service: service, sync: sync, id: id)
+    }
+
+    private static func attributes(group: String, service: String, sync: Bool, id: String?) -> [CFString: Any] {
         var q: [CFString: Any] = [
             kSecClass: kSecClassGenericPassword,
             kSecUseDataProtectionKeychain: true,

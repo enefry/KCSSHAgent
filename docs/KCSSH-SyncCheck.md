@@ -1,6 +1,6 @@
 # Mac 与 iPhone 的隔离同步验证
 
-[SyncCheck 工程](../Sources/SyncCheck.xcodeproj/project.xcproj) 只提供 Debug 配置。它在两端使用相同的开发签名团队、独立的 `$(SECRETIVE_BASE_BUNDLE_ID).SyncCheck` 应用标识和自身的钥匙串访问组。Mac 上的配套程序也来自该工程，不需要启动正式的 KCSSH Agent。
+打开 [Sources/KCSSH.xcodeproj](../Sources/KCSSH.xcodeproj)，选择 `SyncCheck` 方案和 Mac 或 iPhone 运行目标。该工具仅用于 Debug 验证。它在两端使用相同的开发签名团队、独立的 `$(SECRETIVE_BASE_BUNDLE_ID).SyncCheck` 应用标识和自身的钥匙串访问组。Mac 上的配套程序也来自该工程，不需要启动正式的 KCSSH Agent。
 
 每轮使用独立的 UUID、测试库和新生成的 Ed25519 密钥。测试密码是公开的测试值，不能把测试公钥用于登录。验证程序不会读取正式 Agent 的库、设备封装、授权策略或 SSH 配置。同步标志与访问组的要求见 [Apple 对 kSecAttrSynchronizable 的说明](https://developer.apple.com/documentation/security/ksecattrsynchronizable)。
 

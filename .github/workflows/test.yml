@@ -10,7 +10,7 @@ jobs:
     steps:
     - uses: actions/checkout@v5
     - name: Test Main Packages
-      run: xcrun xcodebuild -project Sources/Secretive.xcodeproj -scheme PackageTests test
+      run: xcrun xcodebuild -project Sources/KCSSH.xcodeproj -derivedDataPath "$PWD/.noindex/DerivedData" -scheme PackageTests -destination 'platform=macOS' test
       # SPM doesn't seem to pick up on the tests currently?
       # run: swift test --build-system swiftbuild --package-path Sources/Packages
     - name: Test SecretKit Packages

@@ -1,7 +1,9 @@
 import SwiftUI
+import SecretKit
 import Common
 import SettingsKit
 import VaultKit
+import SSHClient
 import CryptoKit
 import UserNotifications
 
@@ -13,7 +15,10 @@ struct SettingsView: View {
     var body: some View {
         @Bindable var settingsStore = settingsStore
         WorkspaceForm {
-            WorkspaceHeading(icon: "slider.horizontal.3", title: String(localized: .workspaceSettings), subtitle: String(localized: .workspaceSettingsHelp))
+            WorkspaceHeading(icon: "slider.horizontal.3", title: String(appLocalized: .workspaceSettings), subtitle: String(appLocalized: .workspaceSettingsHelp))
+            Section {
+                LanguagePicker()
+            }
             Section(.settingsRecovery) {
                 ViewThatFits(in: .horizontal) {
                     HStack {
@@ -28,16 +33,23 @@ struct SettingsView: View {
                         HStack { unlockButtons }
                     }
                 }
-                LabeledContent(String(localized: .settingsMasterPassword)) {
-                    Button(.vaultChangePassword) { runtime.navigation.editor = .vault(.change) }
-                        .disabled(!vault.snapshot.hasHeader || vault.lastError != nil)
+                LabeledContent(String(appLocalized: .settingsMasterPassword)) {
+                    HStack {
+                        Button(VaultPasswordCheck.title) { runtime.navigation.editor = .verifyPassword }
+                        Button(.vaultChangePassword) { runtime.navigation.editor = .vault(.change) }
+                    }
+                    .disabled(!vault.snapshot.hasHeader || vault.lastError != nil)
                 }
-                LabeledContent(String(localized: .settingsBackup)) {
+                Button(BatchBackupView.title, systemImage: "lock.icloud") { runtime.navigation.editor = .batchBackup }
+                    .disabled(!vault.snapshot.hasHeader || vault.lastError != nil)
+                LabeledContent(String(appLocalized: .settingsBackup)) {
                     Button(.settingsRestore) { runtime.navigation.choosingBackup = true }
                 }
+                Button(.vaultRebuild, role: .destructive) { runtime.navigation.editor = .vault(.rebuild) }
+                    .disabled(!vault.snapshot.hasHeader || vault.lastError != nil || runtime.handler.policyUnavailable)
             }
             Section(.settingsSigning) {
-                LabeledContent(String(localized: .noticeSuccess)) {
+                LabeledContent(String(appLocalized: .noticeSuccess)) {
                     switch runtime.notifier.permission {
                     case .notDetermined:
                         Button(.settingsAllowNotices) { Task { await runtime.notifier.prompt() } }

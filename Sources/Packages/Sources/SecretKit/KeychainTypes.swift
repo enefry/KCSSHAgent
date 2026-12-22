@@ -101,15 +101,15 @@ public struct KeychainError: LocalizedError {
     public var errorDescription: String? {
         switch statusCode {
         case errSecInteractionNotAllowed, errSecNotAvailable:
-            String(localized: .keychainLocked)
+            String(appLocalized: .keychainLocked)
         case errSecMissingEntitlement:
-            String(localized: .keychainPermissions)
+            String(appLocalized: .keychainPermissions)
         case errSecDecode:
-            String(localized: .keychainIncomplete)
+            String(appLocalized: .keychainIncomplete)
         case let code?:
-            String(localized: .keychainStatus(code: code))
+            String(appLocalized: .keychainStatus(code: code))
         case nil:
-            String(localized: .keychainFailure)
+            String(appLocalized: .keychainFailure)
         }
     }
 

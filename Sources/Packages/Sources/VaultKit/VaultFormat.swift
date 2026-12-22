@@ -1,27 +1,29 @@
 import Foundation
+import SecretKit
 import CryptoKit
 import CArgon2
 
 public enum VaultError: LocalizedError, Equatable {
-    case backup, backupPassword
+    case backup, backupPassword, rebuildIncomplete
     case signing, invalid, unsupported, conflict, locked, missing, duplicate, parameters, tooLarge, revoked, password, notTrusted, busy
     public var errorDescription: String? {
         switch self {
-        case .backup: String(localized: .vaultErrorBackup)
-        case .backupPassword: String(localized: .vaultErrorBackupPassword)
-        case .signing: String(localized: .vaultErrorSigning)
-        case .invalid: String(localized: .vaultErrorInvalid)
-        case .unsupported: String(localized: .vaultErrorUnsupported)
-        case .conflict: String(localized: .vaultErrorConflict)
-        case .locked: String(localized: .vaultErrorLocked)
-        case .missing: String(localized: .vaultErrorMissing)
-        case .duplicate: String(localized: .vaultErrorDuplicate)
-        case .parameters: String(localized: .vaultErrorParameters)
-        case .tooLarge: String(localized: .vaultErrorTooLarge)
-        case .revoked: String(localized: .vaultErrorRevoked)
-        case .password: String(localized: .vaultErrorPassword)
-        case .notTrusted: String(localized: .vaultErrorTrust)
-        case .busy: String(localized: .vaultErrorBusy)
+        case .backup: String(appLocalized: .vaultErrorBackup)
+        case .backupPassword: String(appLocalized: .vaultErrorBackupPassword)
+        case .rebuildIncomplete: String(appLocalized: .vaultRebuildIncomplete)
+        case .signing: String(appLocalized: .vaultErrorSigning)
+        case .invalid: String(appLocalized: .vaultErrorInvalid)
+        case .unsupported: String(appLocalized: .vaultErrorUnsupported)
+        case .conflict: String(appLocalized: .vaultErrorConflict)
+        case .locked: String(appLocalized: .vaultErrorLocked)
+        case .missing: String(appLocalized: .vaultErrorMissing)
+        case .duplicate: String(appLocalized: .vaultErrorDuplicate)
+        case .parameters: String(appLocalized: .vaultErrorParameters)
+        case .tooLarge: String(appLocalized: .vaultErrorTooLarge)
+        case .revoked: String(appLocalized: .vaultErrorRevoked)
+        case .password: String(appLocalized: .vaultErrorPassword)
+        case .notTrusted: String(appLocalized: .vaultErrorTrust)
+        case .busy: String(appLocalized: .vaultErrorBusy)
         }
     }
 }

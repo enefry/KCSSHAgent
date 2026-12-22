@@ -23,12 +23,12 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
         ids = Set(requests.map(\.id))
         if secret.authenticationRequirement.required || force {
             let newContext = LAContext()
-            newContext.localizedCancelTitle = String(localized: .authContextRequestDenyButton)
+            newContext.localizedCancelTitle = String(appLocalized: .authContextRequestDenyButton)
             let appName = requests.first!.provenance.origin.displayName
             if requests.count > 1 {
-                newContext.localizedReason = String(localized: .authContextRequestMultiple(appName: appName, secretName: secret.name))
+                newContext.localizedReason = String(appLocalized: .authContextRequestMultiple(appName: appName, secretName: secret.name))
             } else {
-                newContext.localizedReason = String(localized: .authContextRequestSignatureDescription(appName: appName, secretName: secret.name))
+                newContext.localizedReason = String(appLocalized: .authContextRequestSignatureDescription(appName: appName, secretName: secret.name))
             }
             laContext = newContext
         } else {
@@ -80,7 +80,8 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
         // Keep an unused approval only while at least one delivery is pending.
         var pending: Set<UUID> = []
         public var lastUse: Date?
-        var expiry: ContinuousClock.Instant
+        // Pending deliveries always have a deadline. Only a delivered forever grant has none.
+        var expiry: ContinuousClock.Instant?
         let baseline: ResolvedPolicy
         let approvedMinutes: Int
         var context: (any AuthenticationContextProtocol)?
@@ -88,7 +89,13 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
         // the previous context. A fresh approval starts a separate grant.
         var restoredFrom: UUID?
         public var needsUnlock: Bool { context == nil }
-        public var remaining: Int { max(0, Int(ContinuousClock.now.duration(to: expiry).components.seconds)) }
+        func isExpired(at instant: ContinuousClock.Instant) -> Bool {
+            expiry.map { $0 <= instant } ?? false
+        }
+
+        public var remaining: Int? {
+            expiry.map { max(0, Int(ContinuousClock.now.duration(to: $0).components.seconds)) }
+        }
     }
 
     public struct Event: Identifiable {
@@ -204,6 +211,22 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
         adopt(state)
         policyError = nil
         if !deferredGroups.isEmpty { _ = commitGroups() }
+    }
+
+    /// Check the local policy before destructive work and commit against that exact version.
+    public func prepareVaultRetirement(_ id: String) throws -> @MainActor () throws -> Void {
+        try checkPolicy()
+        guard let policy, deferredGroups.isEmpty, changing == nil else { throw PolicyFailure.unavailable }
+        let original = policyData
+        var next = snapshot
+        try next.retireVault(id)
+        try next.validate()
+        return { [self] in
+            guard original == policyData else { throw PolicyFailure.stale }
+            guard next != snapshot else { return }
+            policyData = try policy.save(next, replacing: original)
+            adopt(next)
+        }
     }
 
     @discardableResult public func receiveGroups(_ batch: GroupSync) -> Bool {
@@ -325,7 +348,7 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
             guard rule.canSave, let saved = rule.applicationRule else { throw PolicyFailure.invalid }
             try await editRule(saved, in: catalog, remove: remove)
         } else {
-            try await manage(String(localized: .policyResetReason), reset: true) { $0 = PolicySnapshot() }
+            try await manage(String(appLocalized: .policyResetReason), reset: true) { $0 = PolicySnapshot() }
         }
     }
 
@@ -443,7 +466,7 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
 
     public func expire() {
         var expired = Set<UUID>()
-        for (scope, grant) in grants where grant.expiry <= now() {
+        for (scope, grant) in grants where grant.isExpired(at: now()) {
             if flights[scope]?.restoring == grant.id {
                 grants.removeValue(forKey: scope)
                 cancelFlight(scope, error: Recovery.expired)
@@ -495,7 +518,7 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
         for scope in Array(flights.keys) { cancelFlight(scope) }
         for (scope, var grant) in grants {
             invalidate(grant.context?.laContext)
-            if keepingDeadlines && grant.uses > 0 && grant.expiry > now() {
+            if keepingDeadlines && grant.uses > 0 && !grant.isExpired(at: now()) {
                 grant.context = nil
                 grant.pending.removeAll()
                 grants[scope] = grant
@@ -616,25 +639,40 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
         confirmations += 1
         if let la = context.laContext {
             let suffix: String
-            if rule.minutes == 0 {
-                suffix = String(localized: .policyOnce)
+            guard let decision = PolicyDecision(rawValue: rule.minutes), decision != .deny else {
+                throw PolicyFailure.invalid
+            }
+            if decision == .ask {
+                suffix = String(appLocalized: .policyOnce)
+            } else if decision == .forever {
+                suffix = decision.title
             } else {
+                let date = Date.now
                 let seconds: Int
-                if let grant = grants[rule.scope], grant.needsUnlock {
-                    seconds = max(0, Int(now().duration(to: grant.expiry).components.seconds))
-                } else { seconds = rule.minutes * 60 }
-                let expiry = Date.now.addingTimeInterval(Double(seconds)).formatted(date: .omitted, time: .shortened)
-                suffix = String(localized: .policyExpiry(minutes: (seconds + 59) / 60, time: expiry))
+                if let grant = grants[rule.scope], grant.needsUnlock, let expiry = grant.expiry {
+                    seconds = max(0, Int(now().duration(to: expiry).components.seconds))
+                } else {
+                    guard let duration = decision.duration(from: date) else { throw PolicyFailure.invalid }
+                    seconds = Int(duration.components.seconds)
+                }
+                let end = date.addingTimeInterval(Double(seconds))
+                if decision.rawValue >= PolicyDecision.oneDay.rawValue {
+                    suffix = decision.title + " · " + String(appLocalized: .policyUntil(time: end.formatted(date: .abbreviated, time: .shortened)))
+                } else {
+                    let expiry = end.formatted(date: .omitted, time: .shortened)
+                    suffix = String(appLocalized: .policyExpiry(minutes: (seconds + 59) / 60, time: expiry))
+                }
             }
             let scope = rule.scope
             let source = scope.restrictionReason.map { "\(rule.app) (\($0))" } ?? rule.app
-            la.localizedReason = "\(source) · \(rule.key) …\(scope.fingerprint.suffix(10)) · \(scope.operationTitle) · \(suffix)"
-            if count > 1 { la.localizedReason += " · ×\(count)" }
+            var reason = "\(source) · \(rule.key) …\(scope.fingerprint.suffix(10)) · \(scope.operationTitle) · \(suffix)"
+            if count > 1 { reason += " · ×\(count)" }
             if let selection = choices[request.id]?.remember, !requiresSaveAuthentication(request.secret) {
                 let summary = ApprovalRange(selection).ruleTitle(minutes: rule.minutes)
-                la.localizedReason += " · \(String(localized: .approvalSave)) · \(summary)"
+                reason += " · \(String(appLocalized: .approvalSave)) · \(summary)"
             }
-            if let answer = try await challenge?(request.secret, la, la.localizedReason) { return answer }
+            la.localizedReason = reason
+            if let answer = try await challenge?(request.secret, la, reason) { return answer }
         }
         return try await context.evaluate(requireBiometrics: request.secret.authenticationRequirement == .biometryCurrent)
     }
@@ -663,7 +701,7 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
             var rule = rule(for: request)
             let scope = rule.scope
             if rule.denied || (policy == nil && !scope.reusable && rules.contains(where: { $0.denied && $0.scope.keyID == scope.keyID })) {
-                record(rule, String(localized: .activityDenied))
+                record(rule, String(appLocalized: .activityDenied))
                 throw PolicyFailure.denied
             }
             if waitsForSave(request) {
@@ -713,7 +751,7 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
                 guard generation == start, !rejected.contains(request.id) else { throw CancellationError() }
                 candidate = self.context(for: request)
             } catch {
-                if start == generation { record(rule, String(localized: .activityUnapproved)) }
+                if start == generation { record(rule, String(appLocalized: .activityUnapproved)) }
                 throw error
             }
         }
@@ -774,7 +812,7 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
             let prior = grants[scope]
             if let restoring = flight.restoring {
                 guard let prior, prior.id == restoring else { throw CancellationError() }
-                guard prior.expiry > now() else {
+                guard !prior.isExpired(at: now()) else {
                     grants.removeValue(forKey: scope)
                     throw Recovery.expired
                 }
@@ -783,7 +821,7 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
             let ids = Set(flight.waiters.keys)
             grants[scope] = Grant(id: id, rule: rule, uses: prior?.uses ?? 0,
                                   pending: prior == nil ? ids : [], lastUse: prior?.lastUse,
-                                  expiry: prior?.expiry ?? now().advanced(by: .seconds(30)),
+                                  expiry: prior == nil ? now().advanced(by: .seconds(30)) : prior?.expiry,
                                   baseline: flight.baseline, approvedMinutes: rule.minutes, context: flight.context,
                                   restoredFrom: flight.providerRecovery ? flight.restoring : nil)
             if let choice = flight.choice {
@@ -805,7 +843,7 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
                        generation: UUID) async throws -> any AuthenticationContextProtocol {
         let current = try checkedRule(for: request, generation: generation)
         let scope = current.scope
-        guard let signingGrant, var grant = grants[scope], grant.uses > 0, grant.expiry > now(),
+        guard let signingGrant, var grant = grants[scope], grant.uses > 0, !grant.isExpired(at: now()),
               grant.baseline == baseline(request, rule: current) else { throw PolicyFailure.unavailable }
         if grant.id != signingGrant {
             guard grant.restoredFrom == signingGrant, grant.context != nil else { throw CancellationError() }
@@ -855,7 +893,7 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
         let scope = current.scope
         if let grant = pendingSave(for: request)?.approval ?? grants[scope],
            let stored = grant.context, stored.laContext === context.laContext {
-            guard grant.expiry > now(), grant.baseline == baseline(request, rule: current) else { throw CancellationError() }
+            guard !grant.isExpired(at: now()), grant.baseline == baseline(request, rule: current) else { throw CancellationError() }
             return grant.id
         }
         guard context.valid(for: request), (choices[request.id]?.minutes ?? current.minutes) == 0 else { throw CancellationError() }
@@ -873,7 +911,8 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
             reused = grant.uses > 0
             if !reused {
                 grant.pending.removeAll()
-                grant.expiry = now().advanced(by: .seconds(60 * rule.minutes))
+                let decision = PolicyDecision(rawValue: rule.minutes) ?? .ask
+                grant.expiry = decision.duration().map { now().advanced(by: $0) }
             }
             grant.uses += 1
             grant.lastUse = Date()
@@ -889,7 +928,7 @@ public final class AuthenticationContext: AuthenticationContextProtocol {
         uses += 1
         if reused { reuses += 1 }
         let result: LocalizedStringResource = reused ? .activityReused : (rule.scope.reusable ? .activitySigned : .activitySingle)
-        record(rule, String(localized: result))
+        record(rule, String(appLocalized: result))
         delivered(request, rule: rule)
         onSuccess?(rule, reused)
     }
@@ -1095,7 +1134,7 @@ extension AuthenticationHandler {
             guard let self, let save else { return }
             do {
                 let range = ApprovalRange(save.proposal.scope)
-                let reason = "\(String(localized: .approvalSaving)) · \(rule.app) · \(range.ruleTitle(minutes: choice.minutes)) · \(rule.key) · \(rule.scope.operationTitle)"
+                let reason = "\(String(appLocalized: .approvalSaving)) · \(rule.app) · \(range.ruleTitle(minutes: choice.minutes)) · \(rule.key) · \(rule.scope.operationTitle)"
                 if interactive {
                     let offer = ApprovalBatch.Offer(mode: .save, minutes: choice.minutes, sources: [range])
                     _ = try await approvals.enqueue(request, scope: nil, offer: offer, deadline: deadline) {
@@ -1174,8 +1213,9 @@ extension AuthenticationHandler {
             let result = next.resolver.resolve(save.origin).policy
             guard case .matched(let decision) = result else { invalidate(grant.context?.laContext); return }
             let minutes = min(decision.rawValue, grant.approvedMinutes)
-            let end = start.advanced(by: .seconds(minutes * 60))
-            guard minutes > 0, end > now() else { invalidate(grant.context?.laContext); return }
+            // Saving may shorten a grant, but must never restart its original timer.
+            let end = minutes == grant.approvedMinutes ? grant.expiry : decision.duration().map { start.advanced(by: $0) }
+            guard minutes > 0, end.map({ $0 > now() }) ?? true else { invalidate(grant.context?.laContext); return }
             grants[save.scope] = Grant(id: grant.id, rule: grant.rule, uses: grant.uses, lastUse: grant.lastUse,
                                        expiry: end, baseline: result, approvedMinutes: minutes, context: grant.context)
         } catch {
@@ -1236,13 +1276,13 @@ extension AuthenticationHandler {
                 let preference = preferredMinutes()
                 let limit: Int
                 if case .chooseUpTo(let decision) = original { limit = decision.rawValue }
-                else { limit = 60 }
+                else { limit = PolicyDecision.forever.rawValue }
                 let initial = AuthorizationRule.durations.contains(preference) && preference <= limit ? preference : 0
                 offer = .init(mode: .first, minutes: initial, maximum: limit, canSave: original == .unmatched)
             case .matched(let decision):
                 let mode = displayedMode ?? approvalMode()
                 let canSave = mode == .full && resolution.retained.isEmpty
-                offer = .init(mode: mode, minutes: decision.rawValue, maximum: canSave ? 60 : decision.rawValue,
+                offer = .init(mode: mode, minutes: decision.rawValue, maximum: canSave ? PolicyDecision.forever.rawValue : decision.rawValue,
                               canSave: canSave)
             case .singleRequest: break
             }
@@ -1290,7 +1330,7 @@ extension AuthenticationHandler {
         if waitsForSave(first) { throw ReassessApproval() }
         let prior = original == .singleRequest ? nil : grants[scope]
         guard prior?.id == restoring else { throw ReassessApproval() }
-        if let prior, prior.expiry <= now() { expire(); throw ReassessApproval() }
+        if let prior, prior.isExpired(at: now()) { expire(); throw ReassessApproval() }
         let selection = item.authenticationScope.flatMap { exact in remember.map { $0.scope(for: exact) } }
         let choice = ApprovalChoice(minutes: minutes, remember: selection)
         if remember != nil {
@@ -1323,7 +1363,7 @@ extension AuthenticationHandler {
         guard accepted, epoch == generation, !batch.members.isEmpty else { throw CancellationError() }
         if let prior {
             guard grants[scope]?.id == prior.id else { throw CancellationError() }
-            if prior.expiry <= now() {
+            if prior.isExpired(at: now()) {
                 expire()
                 throw ReassessApproval()
             }
@@ -1335,7 +1375,7 @@ extension AuthenticationHandler {
             guard item.authenticationScope != nil else { throw PolicyFailure.invalid }
             grants[scope] = Grant(id: batch.id, rule: rule, uses: prior?.uses ?? 0,
                                   pending: prior == nil ? live : [], lastUse: prior?.lastUse,
-                                  expiry: prior?.expiry ?? now().advanced(by: approvalTimeout), baseline: original,
+                                  expiry: prior == nil ? now().advanced(by: approvalTimeout) : prior?.expiry, baseline: original,
                                   approvedMinutes: minutes, context: context,
                                   restoredFrom: batch.offer.providerRecovery ? restoring : nil)
             approvals.reassess { AuthorizationScope($0) == scope }

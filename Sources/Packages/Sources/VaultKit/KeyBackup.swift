@@ -18,17 +18,21 @@ public struct KeyBackup: Sendable {
     }
 
     public init(reading url: URL) throws {
-        let info = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey])
-        guard info.isRegularFile == true, info.isSymbolicLink != true, let size = info.fileSize,
-              size > 0, size <= Self.limit else { throw VaultError.backup }
-        let file = try FileHandle(forReadingFrom: url)
-        defer { try? file.close() }
-        guard let data = try file.read(upToCount: Self.limit + 1), data.count == size,
-              try file.read(upToCount: 1)?.isEmpty != false else { throw VaultError.backup }
-        try self.init(bytes: data)
+        try self.init(bytes: Self.readFile(url, limit: Self.limit))
     }
 
-    private struct Keys {
+    static func readFile(_ url: URL, limit: Int) throws -> Data {
+        let info = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey])
+        guard info.isRegularFile == true, info.isSymbolicLink != true, let size = info.fileSize,
+              size > 0, size <= limit else { throw VaultError.backup }
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        guard let data = try file.read(upToCount: limit + 1), data.count == size,
+              try file.read(upToCount: 1)?.isEmpty != false else { throw VaultError.backup }
+        return data
+    }
+
+    struct Keys {
         let record: SymmetricKey
         let file: SymmetricKey
 

@@ -24,7 +24,7 @@ struct EditSecretView<StoreType: SecretStoreModifiable>: View {
         VStack(alignment: .trailing) {
             Form {
                 Section {
-                    TextField(String(localized: .createSecretNameLabel), text: $name, prompt: Text(.createSecretNamePlaceholder))
+                    TextField(String(appLocalized: .createSecretNameLabel), text: $name, prompt: Text(.createSecretNamePlaceholder))
                     VStack(alignment: .leading) {
                         TextField(.createSecretKeyAttributionLabel, text: $publicKeyAttribution, prompt: Text(verbatim: "test@example.com"))
                         Text(.createSecretKeyAttributionDescription)

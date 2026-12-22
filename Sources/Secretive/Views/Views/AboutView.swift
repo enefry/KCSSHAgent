@@ -19,14 +19,14 @@ struct AboutViewContent: View {
                 VStack(alignment: .leading) {
                     Text(verbatim: "KCSSH")
                         .font(.system(.largeTitle, weight: .bold))
-                    Text("**\(Bundle.hostApp.versionNumber)** (\(Bundle.hostApp.buildNumber))")
+                    Text("**\(Bundle.main.versionNumber)** (\(Bundle.main.buildNumber))")
                         .fixedSize(horizontal: true, vertical: false)
                     HStack {
                         Button(.aboutViewOnGithubButton) {
                             openURL(URL(string: "https://github.com/enefry/KCSSHAgent")!)
                         }
                             .normalButton()
-                        if let log = Bundle.hostApp.buildLog {
+                        if let log = Bundle.main.buildLog {
                             Button(.aboutBuildLogButton) { openURL(log) }.normalButton()
                         }
                     }
@@ -43,17 +43,6 @@ struct AboutViewContent: View {
 }
 
 extension Bundle {
-
-    static var kcHostURL: URL? {
-        let bundle = Bundle.main.bundleURL.standardizedFileURL
-        let parent = bundle.deletingLastPathComponent()
-        guard parent.pathComponents.suffix(3) == ["Contents", "Library", "LoginItems"] else { return nil }
-        let host = parent.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        guard host.pathExtension == "app" else { return nil }
-        return host
-    }
-
-    static var hostApp: Bundle { kcHostURL.flatMap(Bundle.init(url:)) ?? .main }
 
     var buildLog: URL? {
         guard let raw = infoDictionary?["GitHubBuildLog"] as? String,

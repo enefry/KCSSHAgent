@@ -22,11 +22,18 @@ struct SigningRequestTracer {
     }
 
     private func process(_ pid: pid_t, token: Data?, peer: Bool) -> Process {
-        let unknown = Process(pid: pid, processName: String(localized: .processUnknown), appName: nil, iconURL: nil,
+        let unknown = Process(pid: pid, processName: String(appLocalized: .processUnknown), appName: nil, iconURL: nil,
                               path: "", validSignature: false, parentPID: nil)
         guard pid > 1, let before = info(pid) else { return unknown }
         let app = NSRunningApplication(processIdentifier: pid)
-        let display = app?.bundleURL?.pathExtension == "app" ? app?.localizedName : nil
+        // A menu-bar app (or a signed test launched directly) may not yet be
+        // registered with Launch Services. Keep our own socket's chain stable.
+        let display: String?
+        if peer, pid == getpid(), token != nil, Bundle.main.bundleURL.pathExtension == "app" {
+            display = Bundle.main.bundleURL.deletingPathExtension().lastPathComponent
+        } else {
+            display = app?.bundleURL?.pathExtension == "app" ? app?.localizedName : nil
+        }
         var bytes = [UInt8](repeating: 0, count: Int(MAXPATHLEN))
         let length = unsafe proc_pidpath(pid, &bytes, UInt32(MAXPATHLEN))
         guard length > 0 else { return unknown }

@@ -1,3 +1,4 @@
+import SSHClient
 import SwiftUI
 import SecretKit
 import VaultKit
@@ -11,7 +12,7 @@ struct ReviewSection: View {
     @State private var failure: String?
 
     var body: some View {
-        Section(String(localized: .manageChanges) + " · \(catalog.pending.count)") {
+        Section(String(appLocalized: .manageChanges) + " · \(catalog.pending.count)") {
             if catalog.pending.isEmpty {
                 Text(.manageNoChanges).foregroundStyle(.secondary)
             } else {
@@ -33,7 +34,7 @@ struct ReviewSection: View {
             if let failure { Text(failure).foregroundStyle(.red) }
         }
         .onChange(of: catalog.pending.map(\.id)) { _, new in
-            if !selected.isSubset(of: new) && !saving { failure = String(localized: .manageStale) }
+            if !selected.isSubset(of: new) && !saving { failure = String(appLocalized: .manageStale) }
             selected.formIntersection(new)
         }
         .disabled(saving)
@@ -49,13 +50,13 @@ struct ReviewSection: View {
             Text(verbatim: scope.key.fingerprint).font(.caption.monospaced())
             Text(item.current.title + "  →  " + item.proposed.title).fontWeight(.medium).foregroundStyle(.orange)
             ForEach(changes.joined.union(changes.left).union(item.groups).sorted(by: { $0.uuidString < $1.uuidString }), id: \.self) { id in
-                let label = changes.left.contains(id) ? String(localized: .manageLeft) :
-                    changes.joined.contains(id) ? String(localized: .manageJoined) : String(localized: .approvalGroup)
+                let label = changes.left.contains(id) ? String(appLocalized: .manageLeft) :
+                    changes.joined.contains(id) ? String(appLocalized: .manageJoined) : String(appLocalized: .approvalGroup)
                 Text(verbatim: label + " · " + runtime.groupTitle(id)).font(.callout)
                 Text(verbatim: id.uuidString).font(.caption.monospaced()).foregroundStyle(.secondary)
             }
             if !item.exceptions.isEmpty {
-                Text(String(localized: .manageExcept) + " · " + item.exceptions.map(\.title).sorted().joined(separator: ", "))
+                Text(String(appLocalized: .manageExcept) + " · " + item.exceptions.map(\.title).sorted().joined(separator: ", "))
                     .font(.caption)
             }
         }.textSelection(.enabled)
@@ -96,7 +97,8 @@ private struct GroupUnlock: View {
         if vault.groupSyncError != nil || revisions.contains(where: { !$0.deleted && vault.groupNames[$0] == nil }) {
             HStack {
                 if vault.snapshot.mode == .password {
-                    SecureField(String(localized: .vaultMasterPassword), text: $password)
+                    MasterPasswordField(String(appLocalized: .vaultMasterPassword), text: $password)
+                        .disabled(loading)
                 }
                 Button(.manageGroupUnlock) {
                     loading = true
@@ -134,7 +136,7 @@ struct GroupsSection: View {
                     Text(verbatim: group.id.uuidString).font(.caption.monospaced()).textSelection(.enabled)
                 }
                 if group.fork != nil { Text(.manageGroupConflict).foregroundStyle(.orange) }
-                DisclosureGroup(String(localized: .manageImpact) + " · \(group.members.count)") {
+                DisclosureGroup(String(appLocalized: .manageImpact) + " · \(group.members.count)") {
                     MemberNames(runtime: runtime, keys: group.members)
                 }
                 HStack {
@@ -214,7 +216,7 @@ struct GroupEditor: View {
     var body: some View {
         WorkspaceForm {
             WorkspaceHeading(icon: "folder.badge.gearshape", title: title,
-                             subtitle: edit.local ? String(localized: .manageLocalHelp) : String(localized: .manageGroupHelp))
+                             subtitle: edit.local ? String(appLocalized: .manageLocalHelp) : String(appLocalized: .manageGroupHelp))
             if let group {
                 Text(verbatim: group.id.uuidString).textSelection(.enabled)
                 if let fork = group.fork {
@@ -224,8 +226,8 @@ struct GroupEditor: View {
                 }
             }
             if !canDeleteOnly {
-                Section(edit.local ? String(localized: .manageLocalMembers) : String(localized: .workspaceIcloud)) {
-                    if !edit.local { TextField(String(localized: .manageGroupName), text: $name) }
+                Section(edit.local ? String(appLocalized: .manageLocalMembers) : String(appLocalized: .workspaceIcloud)) {
+                    if !edit.local { TextField(String(appLocalized: .manageGroupName), text: $name) }
                     ForEach(available) { item in
                         Toggle(item.label, isOn: $members.contains(item.id)).toggleStyle(.checkbox)
                         if item.id.isHardware { HardwareRequirementLabel(secret: item.secret) }
@@ -247,14 +249,14 @@ struct GroupEditor: View {
                 let all = edit.local ? group.head.members.union(members) : group.hardware.union(members)
                 impacts(group, members: canDeleteOnly ? [] : all)
                 if !edit.local && !group.members.isEmpty && !canDeleteOnly {
-                    DisclosureGroup(String(localized: .manageGroupDelete) + " · " + String(localized: .manageImpact)) {
+                    DisclosureGroup(String(appLocalized: .manageGroupDelete) + " · " + String(appLocalized: .manageImpact)) {
                         MemberNames(runtime: runtime, keys: group.members)
                         impactRows(edit.catalog.impacts(group: group.id, members: []))
                     }
                 }
             }
             if needsPassword {
-                SecureField(String(localized: .vaultMasterPassword), text: $password)
+                MasterPasswordField(String(appLocalized: .vaultMasterPassword), text: $password)
             }
             if stale { Text(.manageStale).foregroundStyle(.orange) }
             if let failure { Text(failure).foregroundStyle(.red) }
@@ -268,7 +270,7 @@ struct GroupEditor: View {
                 Spacer()
                 Button(.editCancelButton) { dismiss() }.keyboardShortcut(.cancelAction)
                 if !canDeleteOnly {
-                    Button(group?.fork == nil ? String(localized: .verifySave) : String(localized: .manageGroupPublish)) {
+                    Button(group?.fork == nil ? String(appLocalized: .verifySave) : String(appLocalized: .manageGroupPublish)) {
                         save(delete: false)
                     }.buttonStyle(.borderedProminent)
                         .disabled(missing || stale || (!edit.local && name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -276,7 +278,7 @@ struct GroupEditor: View {
                 }
             }.padding().background(.bar)
         }
-        .confirmationDialog(String(localized: .manageGroupDeleteHelp), isPresented: $deleting) {
+        .confirmationDialog(String(appLocalized: .manageGroupDeleteHelp), isPresented: $deleting) {
             Button(.manageGroupDelete, role: .destructive) { save(delete: true) }
         }
         .disabled(saving)
@@ -284,13 +286,13 @@ struct GroupEditor: View {
     }
 
     private var title: String {
-        if edit.local { return String(localized: .manageLocalMembers) }
-        return group.map { runtime.groupTitle($0.id) } ?? String(localized: .manageGroupNew)
+        if edit.local { return String(appLocalized: .manageLocalMembers) }
+        return group.map { runtime.groupTitle($0.id) } ?? String(appLocalized: .manageGroupNew)
     }
 
     private func branch(_ revision: GroupRevision) -> some View {
-        let label = revision.deleted ? String(localized: .manageGroupDeleted) :
-            vault.groupNames[revision] ?? String(localized: .manageGroupLocked)
+        let label = revision.deleted ? String(appLocalized: .manageGroupDeleted) :
+            vault.groupNames[revision] ?? String(appLocalized: .manageGroupLocked)
         return Section("v\(revision.revision) · " + label) {
             MemberNames(runtime: runtime, keys: revision.members)
         }
@@ -320,7 +322,7 @@ struct GroupEditor: View {
         Task {
             defer { saving = false; password = "" }
             do {
-                guard !stale else { failure = String(localized: .manageStale); return }
+                guard !stale else { failure = String(appLocalized: .manageStale); return }
                 if edit.local, let group {
                     try await runtime.handler.setLocalMembers(members, group: group, in: edit.catalog) {
                         Set(available.map(\.id))
@@ -332,7 +334,7 @@ struct GroupEditor: View {
                     }
                     let preserved = delete ? [] : members.intersection(unavailable).intersection(originalMembers)
                     guard delete || keys.count + preserved.count == members.count else {
-                        failure = String(localized: .manageStale)
+                        failure = String(appLocalized: .manageStale)
                         return
                     }
                     let command: VaultStore.Command

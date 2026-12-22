@@ -106,6 +106,26 @@ struct PolicySnapshot: Codable, Equatable, Sendable {
         }
     }
 
+    // Only the explicit, authenticated rebuild may release the vault binding.
+    // A hardware member must keep its existing local group restrictions.
+    mutating func retireVault(_ id: String) throws {
+        guard vault == nil || vault == id else { throw PolicyFailure.stale }
+        func belongs(_ key: PolicyKey) -> Bool {
+            guard case .vault(let account) = key.id else { return false }
+            return account.hasPrefix(id + ".")
+        }
+        let retired = Set(checkpoints.keys).subtracting(hardware.keys)
+        rules.removeAll { rule in
+            if case .group(let group, _) = rule.scope { return retired.contains(group) }
+            return rule.scope.key.map(belongs) ?? false
+        }
+        pending.removeAll { belongs($0.scope.key) }
+        retained = retained.filter { !belongs($0.key) }
+        baseline = baseline.filter { !belongs($0.key) }
+        checkpoints.removeAll()
+        vault = nil
+    }
+
     mutating func receive(_ batch: GroupSync) throws {
         guard vault == nil || vault == batch.vault else { throw PolicyFailure.stale }
         vault = batch.vault

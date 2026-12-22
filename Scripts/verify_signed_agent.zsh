@@ -4,10 +4,10 @@ set -eu -o pipefail
 umask 077
 root=${0:A:h:h}
 derived=${1:-"$root/.noindex/DerivedData"}
-app="$derived/Build/Products/Debug/KCSSH Agent.app"
-binary="$app/Contents/MacOS/KCSSH Agent"
+app="$derived/Build/Products/Debug/KCSSH.app"
+binary="$app/Contents/MacOS/KCSSH"
 if ! LC_ALL=C /usr/bin/grep -qaF -- --signed-checks "$binary" "$binary.debug.dylib" 2>/dev/null; then
-    print -u2 'Build the SecretAgent Debug scheme with KCSSH_SIGNED_CHECKS first.'
+    print -u2 'Build the KCSSHMac Debug scheme with KCSSH_SIGNED_CHECKS first.'
     exit 1
 fi
 /usr/bin/codesign --verify --strict --deep "$app"
@@ -86,7 +86,7 @@ if [[ "${KCSSH_TEST_TOUCH_ID:-}" == 1 ]]; then
     expected_denied=1
 fi
 "$binary" --signed-checks "$hostkey" "${KCSSH_TEST_STORAGE:-keychain}" | while IFS=$'\t' read -r event sock key fingerprint fixture; do
-    if [[ "$event" == VIEW && ( "$sock" == [0-9] || "$sock" == 1[0-9] || "$sock" == 2[0-2] ) ]]; then
+    if [[ "$event" == VIEW && ( "$sock" == [0-9] || "$sock" == 1[0-9] || "$sock" == 2[0-7] ) ]]; then
         /bin/mkdir -p "$root/.noindex/artifacts/mac-ui"
         print -rn -- "$key" | /usr/bin/base64 -D > "$root/.noindex/artifacts/mac-ui/view-$sock.png"
     elif [[ "$event" == BURST ]]; then

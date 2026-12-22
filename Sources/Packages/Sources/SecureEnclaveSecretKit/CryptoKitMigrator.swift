@@ -33,7 +33,7 @@ extension SecureEnclave {
             let migratedPublicKeys = Set(store.secrets.map(\.publicKey))
             var migratedAny = false
             for key in privateTyped {
-                let name = key[kSecAttrLabel] as? String ?? String(localized: .unnamedSecret)
+                let name = key[kSecAttrLabel] as? String ?? String(appLocalized: .unnamedSecret)
                 let id = key[kSecAttrApplicationLabel] as! Data
                 guard !id.contains(Constants.migrationMagicNumber) else {
                     logger.log("Skipping \(name), already migrated.")

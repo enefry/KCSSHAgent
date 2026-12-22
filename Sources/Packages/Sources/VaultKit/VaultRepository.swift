@@ -26,7 +26,7 @@ actor VaultRepository {
     let storage: any VaultStorage
     init(storage: any VaultStorage = SystemVaultStorage()) { self.storage = storage }
 
-    private func assertCurrent(_ e: Envelope, allowGap: Bool = false) throws {
+    private func assertCurrent(_ e: Envelope, allowGap: Bool = false, readOnly: Bool = false) throws {
         let key = e.account
         // A pending write consists of the proposed digest and its complete previous envelope.
         // Recover only when the observed value exactly matches one of the two known versions.
@@ -35,7 +35,7 @@ actor VaultRepository {
             guard original.account == key, original.kind == e.kind,
                   original.bytes == e.bytes || (pending.prefix(32) == e.bytes.digest && e.previous == original.bytes.digest)
             else { throw VaultError.conflict }
-            try storage.remove(.pending, key)
+            if !readOnly { try storage.remove(.pending, key) }
         }
         guard let anchor = try storage.read(.anchor, key) else { return }
         guard anchor.count == 40 else { throw VaultError.invalid }
@@ -64,14 +64,29 @@ actor VaultRepository {
         try remember(e)
     }
 
-    private func header() throws -> VaultHeader? {
+    private func header(readOnly: Bool = false) throws -> VaultHeader? {
         let headers = try storage.list(.header)
         guard headers.count <= 1 else { throw VaultError.duplicate }
         guard let (id, raw) = headers.first else { return nil }
         let h = try VaultHeader(raw)
         guard h.envelope.account == id else { throw VaultError.invalid }
-        try assertCurrent(h.envelope, allowGap: true)
+        try assertCurrent(h.envelope, allowGap: true, readOnly: readOnly)
         return h
+    }
+
+    // A password check must not enroll this device, advance anchors or recover pending writes.
+    func passwordCheckDigest() throws -> Data {
+        guard let h = try header(readOnly: true) else { throw VaultError.missing }
+        return h.envelope.bytes.digest
+    }
+
+    func verifyPassword(_ password: String, expected: Data) throws {
+        guard let h = try header(readOnly: true), h.envelope.bytes.digest == expected else { throw VaultError.conflict }
+        try Task.checkCancellation()
+        let result = Result { _ = try h.unlock(password) }
+        try Task.checkCancellation()
+        guard try passwordCheckDigest() == expected else { throw VaultError.conflict }
+        try result.get()
     }
 
     func current(_ expected: Data? = nil) throws -> VaultHeader {
@@ -126,15 +141,29 @@ actor VaultRepository {
 
     @discardableResult func initialize(password: String) throws -> Data {
         guard try !snapshot().hasHeader else { throw VaultError.duplicate }
-        let master = SymmetricKey(size: .bits256)
-        let h = try VaultHeader.create(master, password: password)
-        guard try h.unlock(password) == master else { throw VaultError.invalid }
+        let fresh = try NewVault(password: password)
         try Task.checkCancellation()
+        return try install(fresh)
+    }
+
+    struct NewVault: Sendable {
+        let master = SymmetricKey(size: .bits256)
+        let header: VaultHeader
+        let metadata: Data
+
+        init(password: String) throws {
+            header = try VaultHeader.create(master, password: password)
+            guard try header.unlock(password) == master else { throw VaultError.invalid }
+            metadata = try GroupTrust.create(header.envelope, master: master)
+        }
+    }
+
+    func install(_ fresh: NewVault) throws -> Data {
         guard try storage.list(.header).isEmpty else { throw VaultError.duplicate }
-        let metadata = try GroupTrust.create(h.envelope, master: master)
-        try storage.put(.groupSigningMetadata, h.envelope.vault.hexID, metadata, replacing: nil)
+        let h = fresh.header
+        try storage.put(.groupSigningMetadata, h.envelope.vault.hexID, fresh.metadata, replacing: nil)
         try save(h.envelope)
-        try pinGroups(h.envelope, master: master)
+        try pinGroups(h.envelope, master: fresh.master)
         return h.envelope.bytes.digest
     }
 
@@ -231,6 +260,55 @@ actor VaultRepository {
         try save(restored.envelope)
         // Deliberately leave the fresh ID out of the publication index.
         return restored.secret
+    }
+
+    func backupBatch(_ selected: [VaultSecret], expected: Data, password: String) throws -> KeyBatchBackup {
+        guard !selected.isEmpty, Set(selected.map(\.fingerprint)).count == selected.count else {
+            throw VaultError.invalid
+        }
+        guard selected.count <= KeyBatchBackup.maxKeys else { throw VaultError.tooLarge }
+        let header = try current(expected)
+        // Bind the archive password to the current header, even on enrolled devices.
+        let master = try header.unlock(password)
+        func checkedRecords() throws -> [SSHKeyRecord] {
+            let index = try PublicationIndex(header: header.envelope, storage: storage)
+            return try selected.map { secret in
+                try Task.checkCancellation()
+                guard !index.retired(secret.id) else { throw VaultError.revoked }
+                return try record(secret, expected: expected, allowGap: true)
+            }
+        }
+        let archive = try KeyBatchBackup(records: checkedRecords(), master: master, password: password)
+        _ = try checkedRecords()
+        return archive
+    }
+
+    func restoreBatch(_ archive: KeyBatchBackup, master: SymmetricKey, expected: Data,
+                      password: String, confirmedFingerprints: [String]) throws -> Int {
+        let header = try current(expected)
+        try header.verify(master)
+        // Finish authentication, duplicate checks and all key self-tests before writing anything.
+        let records = try archive.restore(password: password, master: master, vault: header.envelope.vault,
+                                          confirmedFingerprints: confirmedFingerprints)
+        let index = try PublicationIndex(header: header.envelope, storage: storage)
+        var existing = Set<String>()
+        for (id, raw) in try storage.list(.key) {
+            try Task.checkCancellation()
+            let key = try SSHKeyRecord(raw)
+            guard key.envelope.account == id, key.envelope.vault == header.envelope.vault,
+                  !index.retired(id), try storage.read(.deletion, id) == nil else { throw VaultError.conflict }
+            try key.verify(master)
+            guard existing.insert(key.secret.fingerprint).inserted else { throw VaultError.duplicate }
+        }
+        let additions = records.filter { !existing.contains($0.secret.fingerprint) }
+        // Keychain has no cross-item transaction. Each fresh ID stays unpublished.
+        // A retry after an interrupted write skips the records already present.
+        for key in additions {
+            try Task.checkCancellation()
+            _ = try current(expected)
+            try save(key.envelope)
+        }
+        return additions.count
     }
 
     func enable(_ secret: VaultSecret, master: SymmetricKey, expected: Data) throws {

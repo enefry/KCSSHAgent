@@ -83,6 +83,102 @@ private final class TestStorage: VaultStorage, @unchecked Sendable {
 }
 
 struct SyncTests {
+    #if os(macOS)
+    @Test func rebuildInterruptedBeforeHeaderRemovalPreservesDeviceAccess() async throws {
+        struct Failure: VaultStorage {
+            let storage = TestStorage()
+            func list(_ collection: Collection) -> [String: Data] { storage.list(collection) }
+            func read(_ collection: Collection, _ id: String) -> Data? { storage.read(collection, id) }
+            func put(_ collection: Collection, _ id: String, _ value: Data, replacing: Data?) throws {
+                try storage.put(collection, id, value, replacing: replacing)
+            }
+            func remove(_ collection: Collection, _ id: String) throws {
+                if collection == .header { throw VaultError.busy }
+                storage.remove(collection, id)
+            }
+        }
+        let storage = Failure()
+        let repo = VaultRepository(storage: storage)
+        let old = try await repo.initialize(password: "test old password")
+        let master = try await repo.unlock(expected: old, password: "test old password",
+                                           context: AuthenticationReference(value: LAContext()))
+        let account = try #require(storage.list(.header).keys.first)
+        let wrap = Data("opaque test item".utf8)
+        try storage.put(.device, account, wrap, replacing: nil)
+        let plan = try await repo.rebuildPlan(expected: old)
+        await #expect(throws: VaultError.rebuildIncomplete) {
+            try await repo.clearForRebuild(plan, master: master)
+        }
+        #expect(storage.read(.device, account) == wrap)
+        #expect(try await repo.passwordCheckDigest() == old)
+    }
+
+    @Test func rebuildRejectsStalePreviewAndReplacesOnlyReviewedVault() async throws {
+        let storage = TestStorage()
+        let repo = VaultRepository(storage: storage)
+        let old = try await repo.initialize(password: "original test password")
+        let master = try await repo.unlock(expected: old, password: "original test password",
+                                           context: AuthenticationReference(value: LAContext()))
+        try await repo.create(master, expected: old, name: "one", note: "", secretNote: "note", algorithm: .ed25519)
+        let first = try await repo.rebuildPlan(expected: old)
+        #expect(first.keys.map(\.name) == ["one"])
+        _ = try await repo.writeGroup(UUID(), name: "new", members: [], replacing: nil, expected: old, master: master)
+        let existing = Collection.allCases.map { storage.list($0) }
+        await #expect(throws: VaultError.conflict) { try await repo.clearForRebuild(first, master: master) }
+        await #expect(throws: VaultError.parameters) { _ = try await repo.prepareRebuild(password: "short") }
+        let reviewed = try await repo.rebuildPlan(expected: old)
+        await #expect(throws: VaultError.invalid) {
+            try await repo.clearForRebuild(reviewed, master: SymmetricKey(size: .bits256))
+        }
+        #expect(Collection.allCases.map { storage.list($0) } == existing)
+        let fresh = try await repo.prepareRebuild(password: "new test password")
+        try storage.put(.groupTrust, "unrelated", Data([1]), replacing: nil)
+        try storage.put(.groupSnapshot, "unrelated.group", Data([2]), replacing: nil)
+        try await repo.clearForRebuild(reviewed, master: master)
+        #expect(storage.list(.groupTrust) == ["unrelated": Data([1])])
+        #expect(storage.list(.groupSnapshot) == ["unrelated.group": Data([2])])
+        for kind in Collection.allCases where kind != .groupTrust && kind != .groupSnapshot {
+            #expect(storage.list(kind).isEmpty)
+        }
+        let new = try await repo.install(fresh)
+        #expect(new != old)
+        #expect(try await repo.snapshot().entries.isEmpty)
+        #expect(try await repo.groups(expected: new).vault != reviewed.vault)
+        try await repo.verifyPassword("new test password", expected: new)
+        await #expect(throws: VaultError.conflict) { try await repo.clearForRebuild(reviewed, master: master) }
+    }
+    #endif
+
+    @Test @MainActor func passwordCheckIsReadOnlyAndBoundToDisplayedHeader() async throws {
+        let storage = TestStorage()
+        let store = VaultStore(storage: storage)
+        await #expect(throws: VaultError.missing) { _ = try await store.passwordCheckDigest() }
+        let password = "Test'User--Aa!@# 2026中文😄 "
+        let master = SymmetricKey(size: .bits256)
+        let original = try VaultHeader.create(master, password: password)
+        let next = try VaultHeader.create(master, password: "another test password", old: original)
+        let id = original.envelope.account
+        let bytes = original.envelope.bytes
+        try storage.put(.header, id, bytes, replacing: nil)
+        try storage.put(.pending, id, next.envelope.bytes.digest + bytes, replacing: nil)
+        let before = Collection.allCases.map { storage.list($0) }
+        let digest = try await store.passwordCheckDigest()
+        #expect(digest == bytes.digest)
+        await #expect(throws: VaultError.password) {
+            try await store.verifyPassword(String(password.dropLast()), expected: digest)
+        }
+        try await store.verifyPassword(password, expected: digest)
+        #expect(Collection.allCases.map { storage.list($0) } == before)
+        try storage.put(.header, id, next.envelope.bytes, replacing: bytes)
+        await #expect(throws: VaultError.conflict) {
+            try await store.verifyPassword(password, expected: digest)
+        }
+        let updated = try await store.passwordCheckDigest()
+        #expect(updated != digest)
+        try await store.verifyPassword("another test password", expected: updated)
+        #expect(storage.list(.pending).count == 1)
+    }
+
     @Test @MainActor func editorCancellationDoesNotUndoLocalRevocation() async throws {
         let storage = TestStorage()
         let store = VaultStore(storage: storage)
@@ -480,5 +576,128 @@ extension SyncTests {
         await #expect(throws: VaultError.revoked) {
             try await repo.backup(original.secret, master: master, expected: digest, password: password)
         }
+    }
+}
+
+extension SyncTests {
+    @Test func batchBackupAcrossVaultsAndRetry() async throws {
+        let (source, header, first, master) = try await publishedFixture()
+        let repo = VaultRepository(storage: source)
+        let other = try SSHKeyRecord.create(vault: header.vault, master: master, name: "second ed25519",
+                                             note: "public note", secretNote: "private note", algorithm: .ed25519)
+        try source.put(.key, other.secret.id, other.envelope.bytes, replacing: nil)
+        let password = "temporary sync fixture"
+        let selected = [first.secret, other.secret]
+        let archive = try await repo.backupBatch(selected, expected: header.bytes.digest, password: password)
+        let second = try await repo.backupBatch(selected, expected: header.bytes.digest, password: password)
+        #expect(archive.bytes != second.bytes)
+        #expect(!archive.bytes.contains(header.vault))
+        #expect(!archive.bytes.contains(first.secret.publicKey))
+        for marker in [password, "second ed25519", "public note", "private note"] {
+            #expect(!archive.bytes.contains(Data(marker.utf8)))
+        }
+        #expect(try await repo.snapshot().entries.filter(\.enabled).map(\.secret) == [first.secret])
+        var root = URL(fileURLWithPath: #filePath)
+        for _ in 0..<5 { root.deleteLastPathComponent() }
+        let folder = root.appending(path: ".noindex/tmp")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appending(path: "test-\(UUID()).kcsshkeys")
+        try archive.bytes.write(to: file, options: .withoutOverwriting)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let loaded = try KeyBatchBackup(reading: file)
+        #expect(loaded.bytes == archive.bytes)
+        #expect(throws: VaultError.unsupported) { try KeyBackup(reading: file) }
+        let fingerprints = try await loaded.preview(password: password).map(\.fingerprint)
+        #expect(fingerprints == selected.map(\.fingerprint))
+        #expect(try await repo.restoreBatch(loaded, master: master, expected: header.bytes.digest,
+                                           password: password, confirmedFingerprints: fingerprints) == 0)
+
+        struct Interrupted: VaultStorage {
+            let base = TestStorage()
+            func list(_ kind: Collection) -> [String: Data] { base.list(kind) }
+            func read(_ kind: Collection, _ id: String) -> Data? { base.read(kind, id) }
+            func remove(_ kind: Collection, _ id: String) { base.remove(kind, id) }
+            func put(_ kind: Collection, _ id: String, _ value: Data, replacing: Data?) throws {
+                if kind == .key, !base.list(.key).isEmpty { throw VaultError.busy }
+                try base.put(kind, id, value, replacing: replacing)
+            }
+        }
+        let storage = Interrupted()
+        let target = VaultRepository(storage: storage)
+        let newPassword = "another vault password"
+        let digest = try await target.initialize(password: newPassword)
+        let destination = try await target.unlock(expected: digest, password: newPassword,
+                                                   context: AuthenticationReference(value: LAContext()))
+        await #expect(throws: VaultError.busy) {
+            try await target.restoreBatch(loaded, master: destination, expected: digest,
+                                          password: password, confirmedFingerprints: fingerprints)
+        }
+        let partial = storage.list(.key)
+        #expect(partial.count == 1)
+        let retry = VaultRepository(storage: storage.base)
+        #expect(try await retry.restoreBatch(loaded, master: destination, expected: digest,
+                                            password: password, confirmedFingerprints: fingerprints) == 1)
+        let restored = try await retry.snapshot().entries
+        #expect(restored.count == 2)
+        #expect(restored.allSatisfy { !$0.enabled && !selected.map(\.id).contains($0.id) })
+        #expect(partial.allSatisfy { storage.read(.key, $0.key) == $0.value })
+        for original in [first, other] {
+            let entry = try #require(restored.first { $0.secret.fingerprint == original.secret.fingerprint })
+            #expect(entry.secret.name == original.secret.name && entry.note == original.note)
+            let key = try await retry.record(entry.secret, expected: digest)
+            try key.selfTest(destination)
+            #expect(try key.readNote(destination) == original.readNote(master))
+        }
+    }
+
+    @Test @MainActor func batchBackupRejectsInvalidInputAndRequiresPassword() async throws {
+        let (storage, header, first, master) = try await publishedFixture()
+        let repo = VaultRepository(storage: storage)
+        let password = "temporary sync fixture"
+        let digest = header.bytes.digest
+        let keys = [first.secret]
+        let fingerprints = keys.map(\.fingerprint)
+        let file = try await repo.backupBatch(keys, expected: digest, password: password)
+        let store = VaultStore(storage: storage)
+        await store.reloadSecrets()
+        await #expect(throws: VaultError.locked) { try await store.perform(.backupBatch(keys)) }
+        await #expect(throws: VaultError.locked) {
+            try await store.perform(.restoreBatch(file, sourcePassword: password, confirmedFingerprints: fingerprints))
+        }
+        await #expect(throws: VaultError.password) {
+            try await repo.backupBatch(keys, expected: digest, password: "invalid password")
+        }
+        await #expect(throws: VaultError.invalid) {
+            try await repo.backupBatch(keys + keys, expected: digest, password: password)
+        }
+        await #expect(throws: VaultError.invalid) {
+            try await repo.backupBatch([], expected: digest, password: password)
+        }
+        try await repo.delete(first.secret, master: master, expected: digest)
+        await #expect(throws: VaultError.revoked) {
+            try await repo.backupBatch(keys, expected: digest, password: password)
+        }
+        await #expect(throws: VaultError.conflict) {
+            try await repo.restoreBatch(file, master: master, expected: digest, password: password,
+                                        confirmedFingerprints: ["another key"])
+        }
+        await #expect(throws: VaultError.backup) {
+            try await repo.restoreBatch(file, master: master, expected: digest, password: "invalid password",
+                                        confirmedFingerprints: fingerprints)
+        }
+        for byte in [0, 6, 18, 33, file.bytes.count - 1] {
+            var damaged = file.bytes
+            damaged[byte] ^= 1
+            await #expect(throws: VaultError.self) {
+                try await repo.restoreBatch(KeyBatchBackup(bytes: damaged), master: master, expected: digest,
+                                            password: password, confirmedFingerprints: fingerprints)
+            }
+        }
+        #expect(throws: VaultError.tooLarge) { try KeyBatchBackup(bytes: Data(count: 5_000_000)) }
+        #expect(throws: VaultError.unsupported) { try KeyBatchBackup(bytes: Data()) }
+        #expect(storage.list(.key).isEmpty)
+        #expect(try await repo.restoreBatch(file, master: master, expected: digest,
+                                           password: password, confirmedFingerprints: fingerprints) == 1)
+        #expect(try await repo.snapshot().entries.first?.enabled == false)
     }
 }

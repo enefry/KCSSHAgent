@@ -190,6 +190,18 @@ private struct PolicySecret: Secret, AuthorizationKeyProviding {
         #expect(ResolvedPolicy.matched(.ask).change(to: .unmatched).immediate == .chooseUpTo(.ask))
     }
 
+    @Test func longDurationsPreserveShorterLimitsAndCalendarMonths() throws {
+        #expect(ResolvedPolicy.unmatched.intersecting(.matched(.oneHour)) == .chooseUpTo(.oneHour))
+        #expect(ResolvedPolicy.matched(.forever).intersecting(.matched(.oneWeek)) == .matched(.oneWeek))
+        #expect(ResolvedPolicy.unmatched.intersecting(.matched(.forever)) == .unmatched)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(secondsFromGMT: 0))
+        for (year, days) in [(2024, 29), (2025, 28)] {
+            let start = try #require(calendar.date(from: DateComponents(year: year, month: 1, day: 31, hour: 12)))
+            #expect(PolicyDecision.oneMonth.duration(from: start, calendar: calendar) == .seconds(days * 86_400))
+        }
+    }
+
     @Test func unchangedPolicyIgnoresSourceAndNotification() {
         let item = PolicyRequest(request(login()))
         let decision = ResolvedPolicy.matched(.fifteenMinutes)

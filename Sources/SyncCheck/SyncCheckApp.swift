@@ -1,3 +1,7 @@
+#if !KCSSH_SYNC_CHECK_DEBUG
+#error("SyncCheck is only available in the Debug configuration.")
+#endif
+
 import SwiftUI
 import Foundation
 import SecretKit

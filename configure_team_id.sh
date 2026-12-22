@@ -50,6 +50,6 @@ echo "" >> $TEAM_ID_FILE
 echo "SECRETIVE_DEVELOPMENT_TEAM_OSS=${TEAM_ID}" >> $TEAM_ID_FILE
 
 echo ""
-echo "Successfully generated configuration at $TEAM_ID_FILE, you may now build the app using the \"Secretive\" target"
+echo "Successfully generated configuration at $TEAM_ID_FILE, you may now build the app using the \"KCSSHMac\" or \"KCSSHiOS\" target"
 echo "You may need to close and re-open the project in Xcode if it's already open"
 echo ""

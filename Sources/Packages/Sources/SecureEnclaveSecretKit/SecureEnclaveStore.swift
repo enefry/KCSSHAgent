@@ -19,7 +19,7 @@ extension SecureEnclave {
             CryptoKit.SecureEnclave.isAvailable
         }
         public let id = UUID()
-        public let name = String(localized: .secureEnclave)
+        public var name: String { String(appLocalized: .secureEnclave) }
 
         /// Initializes a Store.
         @MainActor public init() {
@@ -230,7 +230,7 @@ extension SecureEnclave.Store {
         ]) else { return false }
         let wrapped: [SecureEnclave.Secret] = typed.compactMap {
             do {
-                let name = $0[kSecAttrLabel] as? String ?? String(localized: .unnamedSecret)
+                let name = $0[kSecAttrLabel] as? String ?? String(appLocalized: .unnamedSecret)
                 guard let attributesData = $0[kSecAttrGeneric] as? Data,
                 let id = $0[kSecAttrAccount] as? String else {
                     throw MissingAttributesError()

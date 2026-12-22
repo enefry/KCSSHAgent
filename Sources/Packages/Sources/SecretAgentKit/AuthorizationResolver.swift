@@ -58,10 +58,36 @@ public enum PolicyScope: Hashable, Sendable, Codable {
     }
 }
 
-/// Smaller raw values are more restrictive. No unbounded or invalid durations.
+/// Persisted in increasing order of duration. Month and forever are selection
+/// identifiers, not literal minute counts.
 public enum PolicyDecision: Int, CaseIterable, Sendable, Codable {
     case deny = -1, ask = 0, oneMinute = 1, fiveMinutes = 5, fifteenMinutes = 15
     case thirtyMinutes = 30, oneHour = 60
+    case oneDay = 1_440, oneWeek = 10_080, oneMonth = 43_200, forever = 2_147_483_647
+
+    public var title: String {
+        switch self {
+        case .deny: String(appLocalized: .policyDeny)
+        case .ask: String(appLocalized: .policyAsk)
+        case .oneDay: String(appLocalized: .policyOneDay)
+        case .oneWeek: String(appLocalized: .policyOneWeek)
+        case .oneMonth: String(appLocalized: .policyOneMonth)
+        case .forever: String(appLocalized: .policyForever)
+        default: String(appLocalized: .policyMinutes(minutes: rawValue))
+        }
+    }
+
+    /// Convert calendar time once, then use the continuous clock even across sleep.
+    func duration(from date: Date = .now, calendar: Calendar = Calendar(identifier: .gregorian)) -> Duration? {
+        switch self {
+        case .forever: return nil
+        case .oneMonth:
+            guard let end = calendar.date(byAdding: .month, value: 1, to: date) else { return .zero }
+            return .seconds(end.timeIntervalSince(date))
+        case .deny, .ask: return .zero
+        default: return .seconds(rawValue * 60)
+        }
+    }
 }
 
 public struct ApplicationRule: Hashable, Sendable, Codable {
@@ -123,7 +149,7 @@ public enum ResolvedPolicy: Hashable, Sendable, Codable {
 
     private var maximum: PolicyDecision {
         switch self {
-        case .unmatched: .oneHour
+        case .unmatched: .forever
         case .matched(let decision), .chooseUpTo(let decision): decision
         case .singleRequest: .ask
         case .unavailable: .deny
@@ -144,7 +170,7 @@ public enum ResolvedPolicy: Hashable, Sendable, Codable {
         if limit == .deny { return .matched(.deny) }
         if self == .singleRequest || other == .singleRequest { return .singleRequest }
         if needsSelection || other.needsSelection {
-            return limit == .oneHour ? .unmatched : .chooseUpTo(limit)
+            return limit == .forever ? .unmatched : .chooseUpTo(limit)
         }
         return .matched(limit)
     }

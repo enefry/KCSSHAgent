@@ -19,7 +19,7 @@ struct ToolConfigurationView: View {
                     Text(.workspaceConnectHelp)
                     Button(.workspaceShowKeys) {
                         runtime.navigation.page = .library
-                        runtime.navigation.reconcile(runtime.vault.snapshot.entries)
+                        runtime.navigation.search = ""
                     }
                 }
                 if hardwareKeys.isEmpty {
@@ -57,9 +57,9 @@ struct ToolConfigurationView: View {
                 Section {
                     ConfigurationItemView(title: .integrationsPathTitle, value: stepGroup.path, action: .revealInFinder(stepGroup.path))
                     ForEach(stepGroup.steps, id: \.self.key) { step in
-                        ConfigurationItemView(title: .integrationsAddThisTitle, action: .copy(placeholdersReplaced(text: String(localized: step)))) {
+                        ConfigurationItemView(title: .integrationsAddThisTitle, action: .copy(placeholdersReplaced(text: String(appLocalized: step)))) {
                             HStack {
-                                Text(placeholdersReplaced(text: String(localized: step)))
+                                Text(placeholdersReplaced(text: String(appLocalized: step)))
                                     .padding(8)
                                     .font(.system(.subheadline, design: .monospaced))
                                 Spacer()
@@ -99,7 +99,7 @@ struct ToolConfigurationView: View {
     func placeholdersReplaced(text: String) -> String {
         guard let selectedSecret else { return text }
         let writer = OpenSSHPublicKeyWriter()
-        let gitAllowedSignersString = [email.isEmpty ? String(localized: .integrationsConfigureUsingEmailPlaceholder) : email, writer.openSSHString(secret: selectedSecret)]
+        let gitAllowedSignersString = [email.isEmpty ? String(appLocalized: .integrationsConfigureUsingEmailPlaceholder) : email, writer.openSSHString(secret: selectedSecret)]
             .joined(separator: " ")
         return text
             .replacingOccurrences(of: Instructions.Constants.publicKeyPlaceholder, with: gitAllowedSignersString)

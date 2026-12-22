@@ -53,11 +53,11 @@ struct StoreListView: View {
     var body: some View {
         @Bindable var navigation = navigation
         VStack(spacing: 0) {
-            WorkspaceHeading(icon: "cpu", title: String(localized: .workspaceHardware),
-                             subtitle: String(localized: .hardwareHelp))
+            WorkspaceHeading(icon: "cpu", title: String(appLocalized: .workspaceHardware),
+                             subtitle: String(appLocalized: .hardwareHelp))
                 .padding(24)
             if items.isEmpty {
-                ContentUnavailableView(String(localized: .hardwareEmpty), systemImage: "cpu",
+                ContentUnavailableView(String(appLocalized: .hardwareEmpty), systemImage: "cpu",
                     description: Text(.hardwareEmptyHelp))
                     .frame(maxHeight: .infinity)
             } else {

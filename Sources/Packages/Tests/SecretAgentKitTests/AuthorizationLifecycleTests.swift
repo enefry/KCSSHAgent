@@ -196,7 +196,7 @@ extension ApprovalFixture {
         #expect(next.expiry == initial.expiry && next.uses == 3)
         #expect(next.context?.laContext !== original)
         #expect(h.confirmations == 1 && selections == 1)
-        clock.instant = next.expiry
+        clock.instant = try #require(next.expiry)
         h.expire()
         #expect(h.grants.isEmpty)
     }

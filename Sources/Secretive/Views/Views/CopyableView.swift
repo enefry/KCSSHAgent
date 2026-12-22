@@ -1,4 +1,5 @@
 import SwiftUI
+import SecretKit
 import UniformTypeIdentifiers
 
 struct CopyableView: View {
@@ -97,7 +98,7 @@ struct CopyableView: View {
             .buttonStyle(.borderless)
         case .clicking:
             Image(systemName: "checkmark.circle.fill")
-                .accessibilityLabel(String(localized: .copyableCopied))
+                .accessibilityLabel(String(appLocalized: .copyableCopied))
         case .normal, .dragging:
             EmptyView()
         }

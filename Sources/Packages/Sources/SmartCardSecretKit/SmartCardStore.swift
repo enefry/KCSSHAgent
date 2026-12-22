@@ -9,7 +9,7 @@ extension SmartCard {
     
     @MainActor @Observable fileprivate final class State {
         var isAvailable = false
-        var name = String(localized: .smartCard)
+        var name = String(appLocalized: .smartCard)
         var secrets: [Secret] = []
         let watcher = TKTokenWatcher()
         var tokenID: String? = nil
@@ -130,7 +130,7 @@ extension SmartCard.Store {
     @MainActor private func loadSecrets() {
         guard let tokenID = state.tokenID  else { return }
 
-        let fallbackName = String(localized: .smartCard)
+        let fallbackName = String(appLocalized: .smartCard)
         if let driverName = state.watcher.tokenInfo(forTokenID: tokenID)?.driverName  {
             state.name = driverName
         } else {
@@ -148,7 +148,7 @@ extension SmartCard.Store {
         unsafe SecItemCopyMatching(attributes, &untyped)
         guard let typed = untyped as? [[CFString: Any]] else { return }
         let wrapped: [SecretType] = typed.compactMap {
-            let name = $0[kSecAttrLabel] as? String ?? String(localized: .unnamedSecret)
+            let name = $0[kSecAttrLabel] as? String ?? String(appLocalized: .unnamedSecret)
             guard let tokenID = $0[kSecAttrApplicationLabel] as? Data,
                   let algorithm = $0[kSecAttrKeyType] as? NSNumber,
                   let size = $0[kSecAttrKeySizeInBits] as? Int,

@@ -2,7 +2,45 @@
 
 # KCSSH
 
-基于 [Secretive](https://github.com/maxgoedjen/secretive) 的 macOS 开发版本。默认新建 iCloud 钥匙串同步的 ECDSA-384 软件密钥，可单独选择本机 Secure Enclave。同步密钥签名时，私钥会短暂进入 Agent 内存。
+基于 [Secretive](https://github.com/maxgoedjen/secretive) 的 macOS 密钥管理器，提供 macOS 和 iOS 内置 SSH 终端。默认新建 iCloud 钥匙串同步的 ECDSA-384 软件密钥，可单独选择本机 Secure Enclave。同步密钥签名时，私钥会短暂进入 Agent 内存。
+
+Mac 只需运行一个 KCSSH.app。关窗后，内置 SSH Agent 随应用在菜单栏常驻。从密钥管理窗口工具栏或菜单栏选择 **SSH**。[连接、同步与测试说明](docs/SSH-Terminal.md) 介绍服务器配置、主机指纹及每台设备的登录方式。
+
+**批量备份或还原 iCloud 密钥** 可在 Mac 的密钥列表或本机设置中打开，iOS 在服务器列表点云锁图标。选中的密钥会导出为一个 AES-256-GCM 加密的 `.kcsshkeys` 文件，可保存到 iCloud Drive 或本地。导出和还原都要输入主密码。改密后请保留导出时的主密码，详见[操作说明](docs/KCSSHAgent-Verification.md#批量备份或还原-icloud-密钥)。
+
+用 Xcode 打开 [Sources/KCSSH.xcodeproj](Sources/KCSSH.xcodeproj)，按用途选择 Scheme。
+
+| Scheme | 运行平台 | 用途 |
+| --- | --- | --- |
+| `KCSSHMac` | macOS 15+ | 密钥管理、菜单栏 Agent 和 SSH 终端 |
+| `KCSSHiOS` | iOS / iPadOS 18+ | iPhone 和 iPad 的 SSH 终端 |
+| `PackageTests` | macOS | 运行共享 Swift 包测试（⌘U） |
+| `SyncCheck` | macOS / iPhone | [独立的钥匙串同步验证](docs/KCSSH-SyncCheck.md)，仅限 Debug |
+
+## 生成工程与构建
+
+工程配置维护在 [Sources/project.yml](Sources/project.yml)。使用 Xcode 27.1 和 XcodeGen 2.46.0 验证。首次使用可通过 `brew install xcodegen` 安装生成器。在仓库根目录执行以下命令。
+
+```bash
+./Scripts/generate_project.sh      # 修改工程配置、增删源文件后重新生成
+./Scripts/build.sh                # 依次归档 macOS 和 iOS 并导出
+./Scripts/build.sh mac            # 仅构建 Mac 通用版
+./Scripts/build.sh ios            # 仅构建 iOS 真机版
+./Scripts/build.sh all --unsigned # 只做未签名归档
+```
+
+[构建脚本](Scripts/build.sh) 会先生成工程。直接修改生成的工程和共享 Scheme 会被覆盖。请通过 [本地配置](docs/KCSSHAgent-Verification.md#第一次运行) 设置自己的开发团队和 Bundle ID。默认使用 Apple Development 自动签名，需要本机已配置证书和描述文件。传入 `--archive-only` 可跳过导出。Xcode 27.1 在通用 Mac 构建时可能漏编 Swift 包的 Intel 切片，脚本用 `IDEEnableNewPackagePIFBuilder=NO` 处理。
+
+| 平台 | Release 归档与导出文件，位于 `.noindex/artifacts/build/` |
+| --- | --- |
+| macOS | `mac/KCSSHMac.xcarchive`、`mac/KCSSH.zip`，打包前校验签名、钥匙串访问组和四个 XPC |
+| iOS | `ios/KCSSHiOS.xcarchive`、`ios/export/KCSSHiOS.ipa`，开发版仅供描述文件覆盖的设备安装 |
+
+再次构建会更新同一路径的产物。未签名归档保存在各平台的 `unsigned/` 子目录。日志位于 `.noindex/logs/`，构建缓存复用 `.noindex/DerivedData/`。脚本只在本地打包，不上传或公证。
+
+### 构建号
+
+`KCSSHMac` 和 `KCSSHiOS` 的 Build 前置动作运行 [编号脚本](Scripts/update_build_number.sh)。两个平台共用本地 `.noindex/BuildNumber.xcconfig`，按本机日期从 `YYYYMMDD01` 递增到 `YYYYMMDD99`。一次双端构建消耗两个编号，Mac App 和四个 XPC 共用同一编号。失败的构建也可能消耗编号。重新生成工程不会重置编号。直接使用 `-target`、运行 `PackageTests` 或 `SyncCheck` 不触发递增。GitHub Actions 归档沿用工作流提供的版本和构建号。
 
 [查看单窗口设计与快捷键](Design/DESIGN.md) · [交互原型](Design/Workspace.html)
 

@@ -1,0 +1,384 @@
+name: KCSSH
+options:
+  settingPresets: none
+  defaultConfig: Debug
+  developmentLanguage: en
+  knownRegions: [en, ca, de, el, es, fi, fr, it, ja, ko, pl, pt-BR, ru, zh-Hans, zh-Hant]
+  xcodeVersion: "27.0"
+attributes:
+  ORGANIZATIONNAME: KCSSH
+
+configs:
+  Debug: debug
+  Release: release
+  Test: debug
+configFiles:
+  Debug: Config/Config.xcconfig
+  Release: Config/Config.xcconfig
+  Test: Config/Config.xcconfig
+fileGroups:
+  - Config/Config.xcconfig
+  - Config/Secretive.xctestplan
+  - Config/ExportOptions-iOS.plist
+packages:
+  Packages:
+    path: Packages
+
+settings:
+  base:
+    ALWAYS_SEARCH_USER_PATHS: "NO"
+    ARCHS[sdk=iphonesimulator*]: $(NATIVE_ARCH_ACTUAL)
+    ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS[sdk=macosx*]: "YES"
+    CLANG_ANALYZER_LOCALIZABILITY_NONLOCALIZED: "YES"
+    CLANG_ANALYZER_NONNULL: "YES"
+    CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION: YES_AGGRESSIVE
+    CLANG_CXX_LANGUAGE_STANDARD: gnu++14
+    CLANG_CXX_LIBRARY: libc++
+    CLANG_ENABLE_MODULES: "YES"
+    CLANG_ENABLE_OBJC_ARC: "YES"
+    CLANG_ENABLE_OBJC_WEAK: "YES"
+    CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING: "YES"
+    CLANG_WARN_BOOL_CONVERSION: "YES"
+    CLANG_WARN_COMMA: "YES"
+    CLANG_WARN_CONSTANT_CONVERSION: "YES"
+    CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS: "YES"
+    CLANG_WARN_DIRECT_OBJC_ISA_USAGE: YES_ERROR
+    CLANG_WARN_DOCUMENTATION_COMMENTS: "YES"
+    CLANG_WARN_EMPTY_BODY: "YES"
+    CLANG_WARN_ENUM_CONVERSION: "YES"
+    CLANG_WARN_INFINITE_RECURSION: "YES"
+    CLANG_WARN_INT_CONVERSION: "YES"
+    CLANG_WARN_NON_LITERAL_NULL_CONVERSION: "YES"
+    CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF: "YES"
+    CLANG_WARN_OBJC_LITERAL_CONVERSION: "YES"
+    CLANG_WARN_OBJC_ROOT_CLASS: YES_ERROR
+    CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER: "YES"
+    CLANG_WARN_RANGE_LOOP_ANALYSIS: "YES"
+    CLANG_WARN_STRICT_PROTOTYPES: "YES"
+    CLANG_WARN_SUSPICIOUS_MOVE: "YES"
+    CLANG_WARN_UNGUARDED_AVAILABILITY: YES_AGGRESSIVE
+    CLANG_WARN_UNREACHABLE_CODE: "YES"
+    CLANG_WARN__DUPLICATE_METHOD_MATCH: "YES"
+    COPY_PHASE_STRIP: "NO"
+    DEAD_CODE_STRIPPING: "YES"
+    ENABLE_ENHANCED_SECURITY[sdk=macosx*]: "YES"
+    ENABLE_POINTER_AUTHENTICATION: "YES"
+    ENABLE_STRICT_OBJC_MSGSEND: "YES"
+    ENABLE_USER_SCRIPT_SANDBOXING: "YES"
+    GCC_C_LANGUAGE_STANDARD: gnu11
+    GCC_NO_COMMON_BLOCKS: "YES"
+    GCC_WARN_64_TO_32_BIT_CONVERSION: "YES"
+    GCC_WARN_ABOUT_RETURN_TYPE: YES_ERROR
+    GCC_WARN_UNDECLARED_SELECTOR: "YES"
+    GCC_WARN_UNINITIALIZED_AUTOS: YES_AGGRESSIVE
+    GCC_WARN_UNUSED_FUNCTION: "YES"
+    GCC_WARN_UNUSED_VARIABLE: "YES"
+    IPHONEOS_DEPLOYMENT_TARGET: "18.0"
+    MACOSX_DEPLOYMENT_TARGET: "15.0"
+    MTL_FAST_MATH: "YES"
+    OTHER_SWIFT_FLAGS: ""
+    STRING_CATALOG_GENERATE_SYMBOLS: "YES"
+    STRIP_INSTALLED_PRODUCT: "NO"
+    STRIP_SWIFT_SYMBOLS: "NO"
+    SWIFT_EMIT_LOC_STRINGS[sdk=macosx*]: "YES"
+    SWIFT_STRICT_MEMORY_SAFETY: "YES"
+    SWIFT_TREAT_WARNINGS_AS_ERRORS: "YES"
+    SWIFT_VERSION: "6.0"
+    CURRENT_PROJECT_VERSION: $(KCSSH_BUILD_NUMBER)
+    DEVELOPMENT_TEAM: $(SECRETIVE_DEVELOPMENT_TEAM)
+    CODE_SIGN_STYLE: Automatic
+    CODE_SIGN_IDENTITY: Apple Development
+  configs:
+    Debug:
+      DEBUG_INFORMATION_FORMAT: dwarf
+      ENABLE_TESTABILITY: "YES"
+      GCC_DYNAMIC_NO_PIC: "NO"
+      GCC_OPTIMIZATION_LEVEL: "0"
+      GCC_PREPROCESSOR_DEFINITIONS: ["DEBUG=1", "$(inherited)"]
+      MTL_ENABLE_DEBUG_INFO: INCLUDE_SOURCE
+      ONLY_ACTIVE_ARCH[sdk=macosx*]: "YES"
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
+      SWIFT_OPTIMIZATION_LEVEL: -Onone
+    Release:
+      DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
+      ENABLE_NS_ASSERTIONS: "NO"
+      MTL_ENABLE_DEBUG_INFO: "NO"
+      SWIFT_COMPILATION_MODE: wholemodule
+      SWIFT_OPTIMIZATION_LEVEL: -O
+    Test:
+      DEBUG_INFORMATION_FORMAT: dwarf
+      ENABLE_TESTABILITY: "YES"
+      GCC_DYNAMIC_NO_PIC: "NO"
+      GCC_OPTIMIZATION_LEVEL: "0"
+      GCC_PREPROCESSOR_DEFINITIONS: ["DEBUG=1", "$(inherited)"]
+      MTL_ENABLE_DEBUG_INFO: INCLUDE_SOURCE
+      ONLY_ACTIVE_ARCH: "YES"
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
+      SWIFT_OPTIMIZATION_LEVEL: -Onone
+
+targetTemplates:
+  XPCService:
+    type: xpc-service
+    platform: macOS
+    sources: ["${target_name}"]
+    settings:
+      base:
+        CLANG_CXX_LANGUAGE_STANDARD: gnu++20
+        COMBINE_HIDPI_IMAGES: "YES"
+        ENABLE_HARDENED_RUNTIME: "YES"
+        GCC_C_LANGUAGE_STANDARD: gnu17
+        GENERATE_INFOPLIST_FILE: "YES"
+        LOCALIZATION_PREFERS_STRING_CATALOGS: "YES"
+        MARKETING_VERSION: "1.0"
+        PRODUCT_NAME: $(TARGET_NAME)
+        REGISTER_APP_GROUPS: "YES"
+        SDKROOT: macosx
+        SKIP_INSTALL: "YES"
+        STRING_CATALOG_GENERATE_SYMBOLS: "YES"
+        SUPPORTED_PLATFORMS: macosx
+        SWIFT_APPROACHABLE_CONCURRENCY: "YES"
+        SWIFT_EMIT_LOC_STRINGS: "YES"
+        SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY: "YES"
+        SWIFT_VERSION: "5.0"
+        PRODUCT_BUNDLE_IDENTIFIER: $(SECRETIVE_BASE_BUNDLE_ID).$(TARGET_NAME)
+        INFOPLIST_FILE: ${target_name}/Info.plist
+        CODE_SIGN_ENTITLEMENTS: ${target_name}/${target_name}.entitlements
+        INFOPLIST_KEY_CFBundleDisplayName: $(TARGET_NAME)
+      configs:
+        Debug:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG $(inherited)
+
+targets:
+  KCSSHMac:
+    type: application
+    platform: macOS
+    productName: KCSSH
+    sources:
+      - path: Secretive
+        excludes: [Preview Content]
+      - path: SecretAgent
+        excludes: [en.lproj]
+      - Packages/Resources/Localizable.xcstrings
+      - Packages/Tests/SecretAgentKitTests/IsolatedStorage.swift
+    settings:
+      base:
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        AUTOMATION_APPLE_EVENTS: "NO"
+        CODE_SIGN_ENTITLEMENTS: Secretive/Secretive.entitlements
+        COMBINE_HIDPI_IMAGES: "YES"
+        DEAD_CODE_STRIPPING: "YES"
+        DEVELOPMENT_ASSET_PATHS: "\"SecretAgent/Preview Content\""
+        ENABLE_APP_SANDBOX: "YES"
+        ENABLE_HARDENED_RUNTIME: "YES"
+        ENABLE_INCOMING_NETWORK_CONNECTIONS: "NO"
+        ENABLE_OUTGOING_NETWORK_CONNECTIONS: "YES"
+        ENABLE_POINTER_AUTHENTICATION: "NO"
+        ENABLE_PREVIEWS: "YES"
+        ENABLE_RESOURCE_ACCESS_AUDIO_INPUT: "NO"
+        ENABLE_RESOURCE_ACCESS_BLUETOOTH: "NO"
+        ENABLE_RESOURCE_ACCESS_CALENDARS: "NO"
+        ENABLE_RESOURCE_ACCESS_CAMERA: "NO"
+        ENABLE_RESOURCE_ACCESS_CONTACTS: "NO"
+        ENABLE_RESOURCE_ACCESS_LOCATION: "NO"
+        ENABLE_RESOURCE_ACCESS_PHOTO_LIBRARY: "NO"
+        ENABLE_RESOURCE_ACCESS_PRINTING: "NO"
+        ENABLE_RESOURCE_ACCESS_USB: "NO"
+        INFOPLIST_FILE: Secretive/Info.plist
+        LD_RUNPATH_SEARCH_PATHS: ["$(inherited)", "@executable_path/../Frameworks"]
+        MARKETING_VERSION: "1.0.0"
+        PRODUCT_BUNDLE_IDENTIFIER: $(SECRETIVE_BASE_BUNDLE_ID).SecretAgent
+        PRODUCT_MODULE_NAME: Secretive
+        PRODUCT_NAME: KCSSH
+        RUNTIME_EXCEPTION_ALLOW_DYLD_ENVIRONMENT_VARIABLES: "NO"
+        RUNTIME_EXCEPTION_ALLOW_JIT: "NO"
+        RUNTIME_EXCEPTION_ALLOW_UNSIGNED_EXECUTABLE_MEMORY: "NO"
+        RUNTIME_EXCEPTION_DEBUGGING_TOOL: "NO"
+        RUNTIME_EXCEPTION_DISABLE_EXECUTABLE_PAGE_PROTECTION: "NO"
+        RUNTIME_EXCEPTION_DISABLE_LIBRARY_VALIDATION: "NO"
+        SDKROOT: macosx
+        SUPPORTED_PLATFORMS: macosx
+    dependencies:
+      - { package: Packages, product: Brief }
+      - { package: Packages, product: CertificateKit }
+      - { package: Packages, product: Common }
+      - { package: Packages, product: Formatters }
+      - { package: Packages, product: SSHClient }
+      - { package: Packages, product: SecretAgentKit }
+      - { package: Packages, product: SecretKit }
+      - { package: Packages, product: SecureEnclaveSecretKit }
+      - { package: Packages, product: SettingsKit }
+      - { package: Packages, product: SharedXPCServices }
+      - { package: Packages, product: VaultKit }
+      - { target: SecretiveUpdater, embed: true, link: false, codeSign: false }
+      - { target: SecretAgentInputParser, embed: true, link: false, codeSign: false }
+      - { target: SecretiveCertificateParser, embed: true, link: false, codeSign: false }
+      - { target: SecretAgentHostsfileReader, embed: true, link: false, codeSign: false }
+
+  KCSSHiOS:
+    type: application
+    platform: iOS
+    sources:
+      - KCSSHiOS
+      - Secretive/AppIcon.icon
+    settings:
+      base:
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_ENTITLEMENTS: KCSSHiOS/KCSSHiOS.entitlements
+        ENABLE_POINTER_AUTHENTICATION: "NO"
+        GENERATE_INFOPLIST_FILE: "YES"
+        INFOPLIST_FILE: KCSSHiOS/Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: KCSSH
+        INFOPLIST_KEY_NSFaceIDUsageDescription: Verify your identity before using a saved SSH password.
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: Connect to SSH servers on your local network.
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: "YES"
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphone*]: "YES"
+        INFOPLIST_KEY_UILaunchScreen_Generation: "YES"
+        INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphone*]: "YES"
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+        MARKETING_VERSION: "1.0.0"
+        PRODUCT_BUNDLE_IDENTIFIER: $(SECRETIVE_BASE_BUNDLE_ID).Host
+        PRODUCT_NAME: KCSSHiOS
+        SDKROOT: iphoneos
+        SUPPORTED_PLATFORMS: iphoneos iphonesimulator
+        SUPPORTS_MACCATALYST: "NO"
+        TARGETED_DEVICE_FAMILY: "1,2"
+    dependencies:
+      - { package: Packages, product: SSHClient }
+
+  SyncCheck:
+    type: application
+    platform: iOS
+    sources: [SyncCheck]
+    settings:
+      base:
+        CODE_SIGN_ENTITLEMENTS: SyncCheck/SyncCheck.entitlements
+        DEVELOPMENT_LANGUAGE: zh-Hans
+        ENABLE_APP_SANDBOX[sdk=macosx*]: "YES"
+        ENABLE_ENHANCED_SECURITY: "NO"
+        ENABLE_POINTER_AUTHENTICATION: "NO"
+        GENERATE_INFOPLIST_FILE: "YES"
+        INFOPLIST_FILE: SyncCheck/Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: KCSSH Sync
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphone*]: "YES"
+        INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphone*]: "YES"
+        MARKETING_VERSION: "1.0"
+        PRODUCT_BUNDLE_IDENTIFIER: $(SECRETIVE_BASE_BUNDLE_ID).SyncCheck
+        PRODUCT_NAME: SyncCheck
+        SDKROOT: auto
+        SKIP_INSTALL: "YES"
+        SUPPORTED_PLATFORMS: iphoneos iphonesimulator macosx
+        SUPPORTS_MACCATALYST: "NO"
+        SWIFT_EMIT_LOC_STRINGS: "NO"
+        TARGETED_DEVICE_FAMILY: "1"
+      configs:
+        Debug:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) KCSSH_SYNC_CHECK_DEBUG
+    dependencies:
+      - { package: Packages, product: SecretKit }
+      - { package: Packages, product: VaultKit }
+
+  SecretiveUpdater:
+    templates: [XPCService]
+    settings:
+      base:
+        ENABLE_APP_SANDBOX: "YES"
+        ENABLE_INCOMING_NETWORK_CONNECTIONS: "NO"
+        ENABLE_OUTGOING_NETWORK_CONNECTIONS: "YES"
+        ENABLE_RESOURCE_ACCESS_AUDIO_INPUT: "NO"
+        ENABLE_RESOURCE_ACCESS_BLUETOOTH: "NO"
+        ENABLE_RESOURCE_ACCESS_CALENDARS: "NO"
+        ENABLE_RESOURCE_ACCESS_CAMERA: "NO"
+        ENABLE_RESOURCE_ACCESS_CONTACTS: "NO"
+        ENABLE_RESOURCE_ACCESS_LOCATION: "NO"
+        ENABLE_RESOURCE_ACCESS_PRINTING: "NO"
+        ENABLE_RESOURCE_ACCESS_USB: "NO"
+        INFOPLIST_KEY_NSHumanReadableCopyright: Copyright © 2025 Max Goedjen. All rights reserved.
+    dependencies:
+      - { package: Packages, product: Brief }
+      - { package: Packages, product: Formatters }
+      - { package: Packages, product: XPCWrappers }
+
+  SecretiveCertificateParser:
+    templates: [XPCService]
+    settings:
+      base:
+        ENABLE_APP_SANDBOX: "YES"
+        INFOPLIST_KEY_NSHumanReadableCopyright: Copyright © 2026 Max Goedjen. All rights reserved.
+    dependencies:
+      - { package: Packages, product: Formatters }
+      - { package: Packages, product: SSHProtocolKit }
+      - { package: Packages, product: XPCWrappers }
+
+  SecretAgentInputParser:
+    templates: [XPCService]
+    settings:
+      base:
+        ENABLE_APP_SANDBOX: "YES"
+        INFOPLIST_KEY_NSHumanReadableCopyright: Copyright © 2025 Max Goedjen. All rights reserved.
+    dependencies:
+      - { package: Packages, product: SecretAgentKit }
+      - { package: Packages, product: XPCWrappers }
+
+  SecretAgentHostsfileReader:
+    templates: [XPCService]
+    settings:
+      base:
+        ENABLE_APP_SANDBOX: "NO"
+        INFOPLIST_KEY_NSHumanReadableCopyright: Copyright © 2026 Max Goedjen. All rights reserved.
+    dependencies:
+      - { package: Packages, product: SSHProtocolKit }
+      - { package: Packages, product: XPCWrappers }
+
+schemes:
+  KCSSHMac:
+    build:
+      targets:
+        KCSSHMac: all
+        SecretAgentInputParser: all
+      preActions:
+        - name: Update KCSSH build number
+          settingsTarget: KCSSHMac
+          script: &updateBuildNumber '"$SRCROOT/../Scripts/update_build_number.sh"'
+    run:
+      config: Debug
+      executable: KCSSHMac
+    test: &packageTests
+      config: Debug
+      testPlans:
+        - path: Config/Secretive.xctestplan
+          defaultPlan: true
+    profile:
+      config: Debug
+      executable: KCSSHMac
+    archive:
+      config: Release
+  KCSSHiOS:
+    build:
+      targets:
+        KCSSHiOS: all
+      preActions:
+        - name: Update KCSSH build number
+          settingsTarget: KCSSHiOS
+          script: *updateBuildNumber
+    run:
+      config: Debug
+    archive:
+      config: Release
+  SyncCheck:
+    build:
+      targets:
+        SyncCheck: [run, test, profile, analyze]
+    run:
+      config: Debug
+    profile:
+      config: Debug
+    archive:
+      config: Debug
+      revealArchiveInOrganizer: false
+  PackageTests:
+    # XcodeGen requires a target. The test plan builds only the Swift package tests.
+    build:
+      targets:
+        KCSSHMac: []
+    test: *packageTests

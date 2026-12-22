@@ -1,4 +1,5 @@
 import SwiftUI
+import SecretKit
 
 struct GettingStartedView: View {
 
@@ -23,7 +24,7 @@ struct GettingStartedView: View {
                         }
                     VStack(alignment: .leading, spacing: 5) {
                         Text(.integrationsGettingStartedSuggestionShell)
-                        Text(.integrationsGettingStartedSuggestionShellDefault(shellName: String(localized: instructions.defaultShell.tool)))
+                        Text(.integrationsGettingStartedSuggestionShellDefault(shellName: String(appLocalized: instructions.defaultShell.tool)))
                             .font(.caption2)
                     }
                     .onTapGesture {

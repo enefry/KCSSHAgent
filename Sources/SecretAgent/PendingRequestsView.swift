@@ -27,7 +27,7 @@ import Common
         window.styleMask = [.titled, .closable, .resizable]
         window.isReleasedWhenClosed = false
         window.isRestorable = false
-        window.title = String(localized: .approvalWindow)
+        window.title = String(appLocalized: .approvalWindow)
         window.delegate = self
         window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         let bounds = (NSScreen.main ?? window.screen)?.visibleFrame.size ?? NSSize(width: 640, height: 720)
@@ -43,10 +43,10 @@ import Common
         }
         guard sender.attachedSheet == nil else { return false }
         let alert = NSAlert()
-        alert.messageText = String(localized: .approvalClose)
-        alert.informativeText = String(localized: .approvalCloseHelp)
-        alert.addButton(withTitle: String(localized: .approvalKeep))
-        alert.addButton(withTitle: String(localized: .approvalRejectAll)).hasDestructiveAction = true
+        alert.messageText = String(appLocalized: .approvalClose)
+        alert.informativeText = String(appLocalized: .approvalCloseHelp)
+        alert.addButton(withTitle: String(appLocalized: .approvalKeep))
+        alert.addButton(withTitle: String(appLocalized: .approvalRejectAll)).hasDestructiveAction = true
         alert.beginSheetModal(for: sender) { [weak queue] response in
             if response == .alertSecondButtonReturn { queue?.rejectAll() }
         }
@@ -63,7 +63,7 @@ struct PendingRequestsView: View {
         VStack(alignment: .leading, spacing: 0) {
             if queue.saveFailed {
                 HStack {
-                    Label(String(localized: .approvalFailed), systemImage: "exclamationmark.triangle")
+                    Label(String(appLocalized: .approvalFailed), systemImage: "exclamationmark.triangle")
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer()
                     Button(.approvalDismiss) { queue.dismissFailure() }
@@ -75,6 +75,8 @@ struct PendingRequestsView: View {
             } else { Spacer() }
         }
         .frame(minWidth: 440, maxWidth: .infinity, minHeight: 350, maxHeight: .infinity)
+        .environment(\.locale, AppLanguage.shared.locale)
+        .navigationTitle(String(appLocalized: .approvalWindow))
         .privacySensitive()
     }
 }
@@ -103,26 +105,26 @@ private struct ApprovalDetail: View {
     private var scope: AuthorizationScope { AuthorizationScope(panel.request) }
     private var action: String {
         switch panel.request.target {
-        case .connection: String(localized: .approvalLogin)
-        case .signature: String(localized: .approvalSignature)
-        case nil: String(localized: .approvalUnknown)
+        case .connection: String(appLocalized: .approvalLogin)
+        case .signature: String(appLocalized: .approvalSignature)
+        case nil: String(appLocalized: .approvalUnknown)
         }
     }
 
     private var title: String {
         switch panel.mode {
-        case .save: String(localized: .approvalSaving)
-        case .restore: String(localized: .approvalRestoring)
-        case .restricted: String(localized: .approvalOnceDuration)
-        case .simple: String(localized: .approvalSimple)
-        case .full: String(localized: .approvalFull)
-        case .first: String(localized: .approvalFirst)
-        case .direct: String(localized: .approvalDirect)
+        case .save: String(appLocalized: .approvalSaving)
+        case .restore: String(appLocalized: .approvalRestoring)
+        case .restricted: String(appLocalized: .approvalOnceDuration)
+        case .simple: String(appLocalized: .approvalSimple)
+        case .full: String(appLocalized: .approvalFull)
+        case .first: String(appLocalized: .approvalFirst)
+        case .direct: String(appLocalized: .approvalDirect)
         }
     }
 
     private func duration(_ value: Int) -> String {
-        value == 0 ? String(localized: .approvalOnceDuration) : String(localized: .policyMinutes(minutes: value))
+        value == 0 ? String(appLocalized: .approvalOnceDuration) : (PolicyDecision(rawValue: value) ?? .deny).title
     }
 
     private var currentMinutes: Int { panel.authenticating ? panel.minutes : minutes }
@@ -140,7 +142,7 @@ private struct ApprovalDetail: View {
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 4) {
-                    Text(verbatim: "\(String(localized: .approvalRequests)) × \(panel.count)").fontWeight(.medium)
+                    Text(verbatim: "\(String(appLocalized: .approvalRequests)) × \(panel.count)").fontWeight(.medium)
                     Countdown(panel: panel)
                 }
             }
@@ -156,7 +158,7 @@ private struct ApprovalDetail: View {
                     } else {
                         HStack {
                             ProgressView().controlSize(.small)
-                            Text(panel.authenticating ? String(localized: .approvalWaiting) : String(localized: .approvalCollect))
+                            Text(panel.authenticating ? String(appLocalized: .approvalWaiting) : String(appLocalized: .approvalCollect))
                             Spacer()
                             if panel.mode != .restore { Text(duration(currentMinutes)) }
                         }
@@ -193,8 +195,8 @@ private struct ApprovalDetail: View {
                             changed = true
                         }
                     } label: {
-                        Text(panel.mode == .restricted ? String(localized: .approvalOnce) :
-                                remember ? String(localized: .approvalSave) : String(localized: .approvalApprove))
+                        Text(panel.mode == .restricted ? String(appLocalized: .approvalOnce) :
+                                remember ? String(appLocalized: .approvalSave) : String(appLocalized: .approvalApprove))
                     }
                     .buttonStyle(.borderedProminent).disabled(increasing)
                 }
@@ -214,7 +216,7 @@ private struct ApprovalDetail: View {
                 Text(verbatim: "\(login.username)@\(host)").fontWeight(.medium)
             }
             Text(verbatim: scope.operationTitle).fixedSize(horizontal: false, vertical: true)
-            DisclosureGroup(String(localized: .approvalSource)) {
+            DisclosureGroup(String(appLocalized: .approvalSource)) {
                 VStack(alignment: .leading) {
                     ForEach(Array(panel.request.provenance.chain.enumerated()), id: \.offset) { _, process in
                         Text(verbatim: process.displayName + (process.signingIdentity.map { " · " + $0 } ?? ""))
@@ -222,7 +224,7 @@ private struct ApprovalDetail: View {
                 }.frame(maxWidth: .infinity, alignment: .leading).font(.caption)
             }
             if panel.mode == .restricted {
-                Label(scope.restrictionReason ?? String(localized: .approvalRestricted), systemImage: "exclamationmark.triangle")
+                Label(scope.restrictionReason ?? String(appLocalized: .approvalRestricted), systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             } else if let saving = panel.saving {
                 Divider()
@@ -230,14 +232,14 @@ private struct ApprovalDetail: View {
                 Text(verbatim: saving.ruleTitle(minutes: panel.minutes))
             } else if !panel.sources.isEmpty {
                 Divider()
-                Text(panel.mode == .save ? String(localized: .approvalRange) : String(localized: .approvalMatched))
+                Text(panel.mode == .save ? String(appLocalized: .approvalRange) : String(appLocalized: .approvalMatched))
                     .font(.caption).foregroundStyle(.secondary)
                 let source = panel.sources.map(\.displayName).joined(separator: " · ")
                 let minutes = panel.matchedMinutes ?? panel.minutes
-                Text(verbatim: source + " · " + (minutes == 0 ? String(localized: .approvalEvery) : duration(minutes)))
+                Text(verbatim: source + " · " + (minutes == 0 ? String(appLocalized: .approvalEvery) : duration(minutes)))
             }
             if panel.locallyLimited, let limit = PolicyDecision(rawValue: panel.maximum) {
-                Text(String(localized: .approvalRetained) + " · " + limit.title)
+                Text(String(appLocalized: .approvalRetained) + " · " + limit.title)
                     .foregroundStyle(.orange)
             }
         }.textSelection(.enabled)
@@ -262,7 +264,7 @@ private struct ApprovalDetail: View {
                         Text(.approvalKey).tag(ApprovalRange.key)
                         if panel.groups.isEmpty { Text(.approvalNoGroup).disabled(true) }
                         ForEach(panel.groups, id: \.self) { group in
-                            Text((groupName(group) ?? String(localized: .manageGroupLocked)) + " · " + group.uuidString.prefix(8)).tag(ApprovalRange.group(group))
+                            Text((groupName(group) ?? String(appLocalized: .manageGroupLocked)) + " · " + group.uuidString.prefix(8)).tag(ApprovalRange.group(group))
                         }
                         Text(.approvalAll).tag(ApprovalRange.all)
                     }
@@ -280,8 +282,11 @@ private struct ApprovalDetail: View {
                     if panel.separateAuthentication { Text(.approvalSeparate) }
                 }
             }
+            if minutes == PolicyDecision.forever.rawValue {
+                Text(.policyForeverHelp).font(.callout).foregroundStyle(.secondary)
+            }
             if increasing { Text(.approvalLimit).foregroundStyle(.orange) }
-            Text(minutes == 0 ? String(localized: .approvalRepeat) : String(localized: .approvalNotice))
+            Text(minutes == 0 ? String(appLocalized: .approvalRepeat) : String(appLocalized: .approvalNotice))
                 .font(.callout).foregroundStyle(.secondary)
         }
     }
@@ -294,7 +299,7 @@ private struct Countdown: View {
             let seconds = max(0, Int(ContinuousClock.now.duration(to: panel.deadline).components.seconds))
             Text(verbatim: Duration.seconds(seconds).formatted(.time(pattern: .minuteSecond)))
                 .monospacedDigit().foregroundStyle(seconds < 15 ? Color.orange : Color.secondary)
-                .accessibilityLabel(String(localized: .approvalTime))
+                .accessibilityLabel(String(appLocalized: .approvalTime))
                 .accessibilityValue("\(seconds)")
         }
     }

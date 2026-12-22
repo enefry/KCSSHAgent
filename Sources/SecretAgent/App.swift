@@ -1,4 +1,5 @@
 import AppKit
+import SSHClient
 import SwiftUI
 import SecretKit
 import SecureEnclaveSecretKit
@@ -12,69 +13,75 @@ import LocalAuthentication
 #if !DEBUG || !KCSSH_SIGNED_CHECKS
 @main
 #endif
-struct SecretAgent: App {
-    @State private var runtime = Runtime()
+struct KCSSH: App {
+    @NSApplicationDelegateAdaptor(KCSSHLifecycle.self) private var lifecycle
+    private var runtime: Runtime { lifecycle.runtime }
     @Environment(\.openWindow) private var openWindow
-    @Environment(\.dismissWindow) private var dismissWindow
 
     var body: some Scene {
-        MenuBarExtra {
-            Button(.menuOpen) { runtime.showVault() }
-            if runtime.handler.pendingGroupReviews > 0 {
-                Button(String(localized: .manageChanges) + " (\(runtime.handler.pendingGroupReviews))") {
-                    runtime.navigation.authorizationTab = .changes
-                    runtime.showVault(.authorization)
-                }.disabled(!runtime.canNavigate)
-            }
-            Button(.menuLock) { runtime.lock() }
-            Divider()
-            ForEach(runtime.handler.activeGrants) { grant in
-                Button(.menuRevoke(app: grant.rule.app, key: grant.rule.key)) { runtime.handler.revoke(grant.rule.scope) }
-            }
-            Text(runtime.handler.policyUnavailable ? String(localized: .menuSetup) : String(localized: .menuGrants(count: runtime.handler.activeGrants.count)))
-            Divider()
-            Button(.menuQuit) { runtime.quit() }
-        } label: {
-            let count = runtime.handler.pendingGroupReviews
-            Label {
-                Text(count > 0 ? String(count) : "")
-            } icon: {
-                Image("MenuShield").renderingMode(.template)
-            }
-                .labelStyle(.titleAndIcon)
-                .accessibilityLabel(count > 0 ? "KCSSH · " + String(localized: .manageChanges) + " \(count)" : "KCSSH")
-                .task { runtime.start(openWindow) }
-        }
         Window("KCSSH", id: "vault") {
             VaultWindow(runtime: runtime)
+                .environment(\.locale, AppLanguage.shared.locale)
                 .onDisappear { runtime.workspaceClosed() }
         }
         .defaultSize(width: 1000, height: 690)
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
+        .onChange(of: runtime.handler.pendingGroupReviews, initial: true) {
+            lifecycle.configureMenu(openWindow: openWindow, pending: runtime.handler.pendingGroupReviews)
+        }
+        .onChange(of: AppLanguage.shared.identifier) {
+            lifecycle.configureMenu(openWindow: openWindow, pending: runtime.handler.pendingGroupReviews)
+        }
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button(runtime.creationTitle) { runtime.createKey() }
                     .keyboardShortcut("n")
                     .disabled(!runtime.canCreateKey)
+                Button("SSH", systemImage: "plus.square.on.square") {
+                    runtime.showTerminal(newTabInKeyWindow: true)
+                }.keyboardShortcut("t")
             }
             CommandGroup(replacing: .appInfo) {
-                Button(.aboutMenuBarTitle) { runtime.showVault(.about) }.disabled(!runtime.canNavigate)
+                Button(String(appLocalized: .aboutMenuBarTitle)) { runtime.showVault(.about) }.disabled(!runtime.canNavigate)
             }
             CommandGroup(replacing: .appSettings) {
-                Button(.menuSettings) { runtime.showVault(.settings) }
+                Button(String(appLocalized: .menuSettings)) { runtime.showVault(.settings) }
                     .keyboardShortcut(",").disabled(!runtime.canNavigate)
-                Button(.workspaceIntegrations) { runtime.showVault(.integrations) }.disabled(!runtime.canNavigate)
+                Button(String(appLocalized: .workspaceIntegrations)) { runtime.showVault(.integrations) }.disabled(!runtime.canNavigate)
             }
             CommandGroup(replacing: .help) {
-                Link(String(localized: .menuHelp), destination: URL(string: "https://github.com/enefry/KCSSHAgent#readme")!)
+                Link(String(appLocalized: .menuHelp), destination: URL(string: "https://github.com/enefry/KCSSHAgent#readme")!)
             }
             CommandGroup(replacing: .appTermination) {
-                Button(.menuClose) { dismissWindow(id: "vault") }.keyboardShortcut("q")
-                Button(.menuQuit) { runtime.quit() }
+                Button(String(appLocalized: .menuClose)) { NSApp.keyWindow?.performClose(nil) }.keyboardShortcut("q")
+                Button(String(appLocalized: .menuQuit)) { runtime.quit() }
             }
             SidebarCommands()
         }
+    }
+}
+
+struct KCSSHMenu: View {
+    let runtime: Runtime
+
+    var body: some View {
+        Button(.menuOpen) { runtime.showVault() }
+        Button("SSH") { runtime.showTerminal() }
+        if runtime.handler.pendingGroupReviews > 0 {
+            Button(String(appLocalized: .manageChanges) + " (\(runtime.handler.pendingGroupReviews))") {
+                runtime.navigation.authorizationTab = .changes
+                runtime.showVault(.authorization)
+            }.disabled(!runtime.canNavigate)
+        }
+        Button(.menuLock) { runtime.lock() }
+        Divider()
+        ForEach(runtime.handler.activeGrants) { grant in
+            Button(.menuRevoke(app: grant.rule.app, key: grant.rule.key)) { runtime.handler.revoke(grant.rule.scope) }
+        }
+        Text(runtime.handler.policyUnavailable ? String(appLocalized: .menuSetup) : String(appLocalized: .menuGrants(count: runtime.handler.activeGrants.count)))
+        Divider()
+        Button(.menuQuit) { runtime.quit() }
     }
 }
 
@@ -83,13 +90,13 @@ extension EnvironmentValues {
     @MainActor var settingsStore: SettingsStore { EnvironmentValues._settingsStore }
 }
 
-/// All management is local to this login item. A host activation carries no commands or secrets.
+/// One runtime owns the vault, terminal and SSH Agent for the lifetime of KCSSH.
 @MainActor @Observable final class Runtime {
     let navigation = WorkspaceNavigation()
     private let approvalWindow = ApprovalWindowController()
     private(set) var managementVisible = false
     var reviewing: Bool { prompt.reason != nil || !handler.approvals.panels.isEmpty }
-    var canNavigate: Bool { navigation.editor == nil }
+    var canNavigate: Bool { navigation.editor == nil && navigation.activityEvent == nil }
     let vault: VaultStore
     let handler: AuthenticationHandler
     let prompt = PasswordPrompt()
@@ -103,6 +110,11 @@ extension EnvironmentValues {
     let certificates: CertificateStore
     let publicFiles = PublicKeyFileStoreController(publicKeysURL: .publicKeyDirectory, certificatesURL: .certificatesDirectory)
     private var socket: SocketController?
+    @ObservationIgnored private lazy var terminalWindows = SSHWindows(identities: { [weak self] in
+        guard let self else { throw CancellationError() }
+        return try await self.terminalIdentities()
+    }, onLastClose: { [weak self] in self?.terminalClosed() })
+    private var terminalVisible = false
     private var open: OpenWindowAction?
     private(set) var startupError: String?
     private(set) var publicationError: String?
@@ -118,6 +130,10 @@ extension EnvironmentValues {
         self.handler = handler
         self.certificates = certificates
         vault.onGroupSync = { [weak handler] changes in handler?.receiveGroups(changes) ?? false }
+        vault.prepareVaultRetirement = { [weak handler] id in
+            guard let handler else { throw VaultError.locked }
+            return try handler.prepareVaultRetirement(id)
+        }
         handler.onLock = { [weak self] in
             self?.vault.lock()
             self?.navigation.invalidateVaultEditor()
@@ -127,9 +143,9 @@ extension EnvironmentValues {
     }
 
     var creationTitle: String {
-        if navigation.page == .hardware { return String(localized: .menuHardwareKey) }
-        if !vault.snapshot.hasHeader && vault.lastError == nil { return String(localized: .workspaceSetup) }
-        return String(localized: .menuNewKey)
+        if navigation.page == .hardware { return String(appLocalized: .menuHardwareKey) }
+        if !vault.snapshot.hasHeader && vault.lastError == nil { return String(appLocalized: .workspaceSetup) }
+        return String(appLocalized: .menuNewKey)
     }
 
     var canCreateKey: Bool {
@@ -164,6 +180,32 @@ extension EnvironmentValues {
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    func showTerminal(newTabInKeyWindow: Bool = false) {
+        reconcileSession()
+        guard sessionActive else { return }
+        terminalVisible = true
+        updateActivation()
+        terminalWindows.show(newTabInKeyWindow: newTabInKeyWindow)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func terminalClosed() {
+        terminalVisible = false
+        updateActivation()
+    }
+
+    func terminalIdentities() async throws -> Data {
+        reconcileSession()
+        guard sessionActive else { throw CancellationError() }
+        let generation = handler.generation
+        await vault.reloadSecrets()
+        let agent = Agent(storeList: stores, certificateStore: certificates, authenticationHandler: handler)
+        let keys = await agent.terminalIdentities()
+        try Task.checkCancellation()
+        guard generation == handler.generation, sessionActive else { throw CancellationError() }
+        return keys
+    }
+
     func workspaceClosed() {
         navigation.reset()
         managementVisible = false
@@ -172,7 +214,7 @@ extension EnvironmentValues {
 
     private func updateActivation() {
         guard open != nil else { return }
-        let showDock = managementVisible || (approvalWindow.visible && EnvironmentValues._settingsStore.showDockItemWithPendingRequestsScreen)
+        let showDock = terminalVisible || managementVisible || (approvalWindow.visible && EnvironmentValues._settingsStore.showDockItemWithPendingRequestsScreen)
         NSApp.setActivationPolicy(showDock ? .regular : .accessory)
     }
 
@@ -213,8 +255,20 @@ extension EnvironmentValues {
     private var consoleActive: Bool { !inactive && !lockedScreen && !sleeping && console == .active }
     private var sessionActive: Bool { consoleActive && !handler.isPaused }
 
-    func start(_ open: OpenWindowAction) {
+    func start(_ open: OpenWindowAction, openedAtLogin: Bool) {
         guard self.open == nil else { return }
+        // An upgrade can leave the previous login item running. Never unlink its live socket.
+        if let id = Bundle.main.bundleIdentifier,
+           NSRunningApplication.runningApplications(withBundleIdentifier: id).contains(where: {
+               !$0.isTerminated && $0.processIdentifier != ProcessInfo.processInfo.processIdentifier
+           }) {
+            let alert = NSAlert()
+            alert.messageText = String(appLocalized: .loginConflict)
+            NSApp.activate(ignoringOtherApps: true)
+            alert.runModal()
+            NSApp.terminate(nil)
+            return
+        }
         self.open = open
         stores.add(store: vault)
         let enclave = SecureEnclave.Store()
@@ -272,20 +326,9 @@ extension EnvironmentValues {
         Task {
             await refresh()
             try? publicFiles.generateCertificates(for: certificates.certificates, clear: true)
-            DistributedNotificationCenter.default().postNotificationName(
-                .init(Bundle.agentBundleID + ".workspaceReady"),
-                object: String(ProcessInfo.processInfo.processIdentifier), userInfo: nil, deliverImmediately: true)
-            if CommandLine.arguments.contains("--show-vault") { showVault() }
-            do {
-                let controller = try SocketController(path: URL.socketPath)
-                socket = controller
-                for await session in controller.sessions {
-                    let task = Task { await self.run(session) }
-                    session.onClose = { task.cancel() }
-                }
-            } catch {
-                startupError = String(localized: .agentSocketFailure)
-            }
+            do { try listen(at: URL.socketPath) }
+            catch { startupError = String(appLocalized: .agentSocketFailure) }
+            if !openedAtLogin { showVault() }
         }
         Task {
             var tick = 0
@@ -311,7 +354,18 @@ extension EnvironmentValues {
             try publicFiles.generatePublicKeys(for: stores.allSecrets, clear: true)
             publicationError = nil
         } catch {
-            publicationError = String(localized: .agentPublishFailure)
+            publicationError = String(appLocalized: .agentPublishFailure)
+        }
+    }
+
+    private func listen(at path: String) throws {
+        let controller = try SocketController(path: path)
+        socket = controller
+        Task {
+            for await session in controller.sessions {
+                let task = Task { await self.run(session) }
+                session.onClose = { task.cancel() }
+            }
         }
     }
 
@@ -395,9 +449,6 @@ extension EnvironmentValues {
         _ = system.addObserver(forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.lockedScreen = false; self?.reconcileSession() }
         }
-        _ = system.addObserver(forName: .init(Bundle.agentBundleID + ".showVault"), object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.showVault() }
-        }
         _ = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.reconcileSession() }
         }
@@ -444,13 +495,12 @@ struct PasswordPanel: View {
     let prompt: PasswordPrompt
     let ticket: UUID
     @State private var password = ""
-    @FocusState private var focused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Label(String(localized: .promptTitle), systemImage: "signature").font(.title2)
+            Label(String(appLocalized: .promptTitle), systemImage: "signature").font(.title2)
             Text(prompt.reason ?? "").fixedSize(horizontal: false, vertical: true)
-            SecureField(String(localized: .vaultMasterPassword), text: $password).focused($focused).textFieldStyle(.roundedBorder)
+            MasterPasswordField(String(appLocalized: .vaultMasterPassword), text: $password, autofocus: true).textFieldStyle(.roundedBorder)
             HStack {
                 Spacer()
                 Button(.editCancelButton) { if prompt.id == ticket { prompt.finish(nil) } }.keyboardShortcut(.cancelAction)
@@ -458,7 +508,6 @@ struct PasswordPanel: View {
             }
         }
         .padding(.vertical, 8).privacySensitive()
-        .onAppear { focused = true }
         .onDisappear { password = "" }
     }
 }

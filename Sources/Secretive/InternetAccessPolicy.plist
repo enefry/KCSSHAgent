@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>ApplicationDescription</key>
-	<string>KCSSH manages SSH keys in iCloud Keychain and the Secure Enclave.</string>
+	<string>KCSSH manages SSH keys and connects to SSH servers selected by the user.</string>
 	<key>DeveloperName</key>
 	<string>Max Goedjen</string>
 	<key>Website</key>

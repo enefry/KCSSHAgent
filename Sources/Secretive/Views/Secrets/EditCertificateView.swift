@@ -1,4 +1,5 @@
 import SwiftUI
+import SecretKit
 import SSHProtocolKit
 import CertificateKit
 
@@ -23,7 +24,7 @@ struct EditCertificateView: View {
         VStack(alignment: .trailing) {
             Form {
                 Section {
-                    TextField(String(localized: .renameCertificateLabel), text: $name, prompt: Text(.renameCertificateNamePlaceholder))
+                    TextField(String(appLocalized: .renameCertificateLabel), text: $name, prompt: Text(.renameCertificateNamePlaceholder))
                 } footer: {
                     if let errorText {
                         Text(verbatim: errorText)

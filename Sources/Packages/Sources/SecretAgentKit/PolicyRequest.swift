@@ -27,10 +27,10 @@ public struct SigningIdentity: Hashable, Sendable, Codable {
         case invalid, unsigned, adHoc, identity
         public var errorDescription: String? {
             switch self {
-            case .invalid: String(localized: .manageInvalid)
-            case .unsigned: String(localized: .manageUnsigned)
-            case .adHoc: String(localized: .manageAdhoc)
-            case .identity: String(localized: .manageIdentity)
+            case .invalid: String(appLocalized: .manageInvalid)
+            case .unsigned: String(appLocalized: .manageUnsigned)
+            case .adHoc: String(appLocalized: .manageAdhoc)
+            case .identity: String(appLocalized: .manageIdentity)
             }
         }
     }
@@ -132,6 +132,10 @@ struct PolicyRequest: Sendable {
                   process.path.hasPrefix("/") else { return nil }
             return SignedExecutable(identity: identity, path: process.path)
         }
+        if operation == .login, request.provenance.isLocalTerminal, let peer = chain.first {
+            application = peer.identity
+            return
+        }
         guard chain.count == processes.count, let tool = chain.first, tool.identity.authority == "apple",
               let origin = chain.last, processes.last?.appName != nil,
               (tool.path == "/usr/bin/ssh" && operation != .signature)
@@ -179,6 +183,23 @@ struct PolicyRequest: Sendable {
                   helper.identity.authority == host.identity.authority else { return false }
             return verifyExecutable(url) == helper.identity
         }
+    }
+}
+
+extension SigningRequestProvenance {
+    /// Only our own signed socket peer may issue direct terminal logins.
+    /// SigningRequestTracer verifies the peer audit token and SocketController
+    /// revalidates the live process chain before delivery.
+    var isLocalTerminal: Bool {
+        guard chain.count == 1, let peer = chain.first,
+              peer.pid == getpid(), peer.startTime != nil, peer.validSignature,
+              peer.appName != nil, !peer.isNestedApplication,
+              Bundle.main.bundleURL.pathExtension == "app",
+              let executable = Bundle.main.executableURL?.resolvingSymlinksInPath(),
+              peer.path == executable.path,
+              let identity = SigningIdentity(peer.signingIdentity),
+              identity.identifier == Bundle.main.bundleIdentifier else { return false }
+        return true
     }
 }
 

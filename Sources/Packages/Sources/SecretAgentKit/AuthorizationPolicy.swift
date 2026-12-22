@@ -15,8 +15,8 @@ public struct AuthorizationScope: Codable, Hashable, Sendable {
 
     public var operationTitle: String {
         switch operation {
-        case Self.unverifiedTarget: String(localized: .targetUnverified)
-        case Self.unknownTarget: String(localized: .targetUnknown)
+        case Self.unverifiedTarget: String(appLocalized: .targetUnverified)
+        case Self.unknownTarget: String(appLocalized: .targetUnknown)
         default: operation
         }
     }
@@ -35,7 +35,7 @@ public struct AuthorizationScope: Codable, Hashable, Sendable {
         guard !name.isEmpty, name.count <= 48,
               name.unicodeScalars.allSatisfy({ CharacterSet.alphanumerics.contains($0) || "._- ".unicodeScalars.contains($0) })
         else { return restriction.reason }
-        return String(localized: .restrictionProcess(name: name))
+        return String(appLocalized: .restrictionProcess(name: name))
     }
 
     public enum Restriction: Hashable, Codable, Sendable {
@@ -44,17 +44,17 @@ public struct AuthorizationScope: Codable, Hashable, Sendable {
 
         public var reason: String {
             switch self {
-            case .unknownPurpose: String(localized: .restrictionUnknown)
-            case .unverifiedCode: String(localized: .restrictionUnverified)
-            case .noApplication: String(localized: .restrictionApp)
-            case .unexpectedTool: String(localized: .restrictionTool)
-            case .target(.unbound): String(localized: .restrictionUnbound)
-            case .target(.forwarded): String(localized: .restrictionForwarded)
-            case .target(.invalidBinding): String(localized: .restrictionBinding)
-            case .target(.unsupportedHostKey): String(localized: .restrictionUnsupportedHostKey)
-            case .target(.certificate): String(localized: .restrictionCertificate)
-            case .target(.mismatchedKey): String(localized: .restrictionMismatch)
-            case .target(.boundFileSignature): String(localized: .restrictionFile)
+            case .unknownPurpose: String(appLocalized: .restrictionUnknown)
+            case .unverifiedCode: String(appLocalized: .restrictionUnverified)
+            case .noApplication: String(appLocalized: .restrictionApp)
+            case .unexpectedTool: String(appLocalized: .restrictionTool)
+            case .target(.unbound): String(appLocalized: .restrictionUnbound)
+            case .target(.forwarded): String(appLocalized: .restrictionForwarded)
+            case .target(.invalidBinding): String(appLocalized: .restrictionBinding)
+            case .target(.unsupportedHostKey): String(appLocalized: .restrictionUnsupportedHostKey)
+            case .target(.certificate): String(appLocalized: .restrictionCertificate)
+            case .target(.mismatchedKey): String(appLocalized: .restrictionMismatch)
+            case .target(.boundFileSignature): String(appLocalized: .restrictionFile)
             }
         }
     }
@@ -98,6 +98,7 @@ public struct AuthorizationScope: Codable, Hashable, Sendable {
         if let limitation { restriction = .target(limitation) }
         else if !request.provenance.intact || identity.contains("") { restriction = .unverifiedCode }
         else if chain.last?.appName == nil { restriction = .noApplication }
+        else if case .connection = request.target, request.provenance.isLocalTerminal { restriction = nil }
         else if chain.first?.path != tool || chain.first?.signingIdentity?.hasPrefix("apple:") != true {
             restriction = .unexpectedTool
         } else { restriction = nil }
@@ -110,7 +111,10 @@ public enum NoticeMode: String, Codable, CaseIterable, Sendable {
 
 public struct AuthorizationRule: Hashable, Identifiable, Sendable {
     private let selection: PolicyScope?
-    private let application: SigningIdentity?
+    // Independent verified references for navigating to existing authorizations.
+    // Neither one alone permits creating a rule from a request.
+    public let application: SigningIdentity?
+    public let managementKey: PolicyKey?
     public var id: AuthorizationScope {
         guard let application, case .exact(let key, let target) = selection else { return scope }
         return AuthorizationScope(application: application, key: key, target: target)
@@ -125,6 +129,7 @@ public struct AuthorizationRule: Hashable, Identifiable, Sendable {
     init?(displaying rule: ApplicationRule) {
         guard case .exact(let reference, let target) = rule.scope else { return nil }
         application = rule.application
+        managementKey = reference
         selection = rule.scope
         app = rule.labels?.app ?? rule.application.identifier
         key = rule.labels?.key ?? reference.id.storageKey
@@ -139,7 +144,7 @@ public struct AuthorizationRule: Hashable, Identifiable, Sendable {
     public var minutes: Int
     public var denied: Bool
     public var notices: NoticeMode
-    public static let durations = [0, 1, 5, 15, 30, 60]
+    public static let durations = PolicyDecision.allCases.filter { $0 != .deny }.map(\.rawValue)
 
     public init(_ request: SignatureRequest) {
         self.init(request, item: PolicyRequest(request))
@@ -147,6 +152,7 @@ public struct AuthorizationRule: Hashable, Identifiable, Sendable {
 
     init(_ request: SignatureRequest, item: PolicyRequest) {
         application = item.application
+        managementKey = item.key
         if let key = item.key, let target = item.target { selection = .exact(key, target) }
         else { selection = nil }
         scope = AuthorizationScope(request)
@@ -166,14 +172,14 @@ enum PolicyFailure: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .missing: String(localized: .policyMissing)
-        case .version: String(localized: .policyVersion)
-        case .locked: String(localized: .policyLocked)
-        case .unavailable: String(localized: .policyUnavailable)
-        case .keychain(let status): String(localized: .policyKeychain(status: status))
-        case .denied: String(localized: .policyRefused)
-        case .stale: String(localized: .policyStale)
-        case .invalid: String(localized: .policyInvalid)
+        case .missing: String(appLocalized: .policyMissing)
+        case .version: String(appLocalized: .policyVersion)
+        case .locked: String(appLocalized: .policyLocked)
+        case .unavailable: String(appLocalized: .policyUnavailable)
+        case .keychain(let status): String(appLocalized: .policyKeychain(status: status))
+        case .denied: String(appLocalized: .policyRefused)
+        case .stale: String(appLocalized: .policyStale)
+        case .invalid: String(appLocalized: .policyInvalid)
         }
     }
 }

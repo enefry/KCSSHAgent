@@ -5,6 +5,7 @@ import CertificateKit
 @testable import SSHProtocolKit
 @testable import SecretKit
 @testable import SecretAgentKit
+@testable import SSHClient
 
 @Suite @MainActor struct AgentTests {
 
@@ -24,6 +25,24 @@ import CertificateKit
         let response = await agent.handle(request: request, provenance: .test, hosts: nil)
 
         #expect(response == Constants.Responses.requestIdentitiesMultiple)
+    }
+
+    @Test func onlyLocalTerminalGetsKeyNames() async throws {
+        let key = Constants.Secrets.ecdsa256Secret
+        let list = await storeList(with: [key])
+        let handler = AuthenticationHandler(settingsStore: .init(), testing: [])
+        let agent = Agent(storeList: list, certificateStore: CertificateStore(),
+                          authenticationHandler: handler)
+        let local = try await KeyProvider(identities: agent.terminalIdentities).list()
+        #expect(local.count == 1)
+        #expect(local.first?.name == key.name)
+        #expect(local.first?.blob == OpenSSHPublicKeyWriter().data(secret: key))
+        for (identity, valid) in [("TEAM:client.Host", true), ("OTHER:client.Host", true), ("TEAM:client.Host", false)] {
+            let peer = SigningRequestProvenance.Process(pid: 10, processName: "KCSSH", appName: nil, iconURL: nil,
+                path: "", validSignature: valid, parentPID: nil, signingIdentity: identity)
+            let response = await agent.handle(request: .requestIdentities, provenance: .init(root: peer), hosts: nil)
+            #expect(response.range(of: Data(key.name.utf8)) == nil)
+        }
     }
 
     // MARK: Signatures

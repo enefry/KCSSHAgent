@@ -6,7 +6,7 @@ import SecretKit
 extension URL {
 
     public static var agentHomeURL: URL {
-        URL(fileURLWithPath: URL.homeDirectory.path(percentEncoded: false).replacingOccurrences(of: Bundle.hostBundleID, with: Bundle.agentBundleID))
+        URL.homeDirectory
     }
 
     public static var socketPath: String {
@@ -30,8 +30,12 @@ extension URL {
     /// - Returns: The path to the Secret's public key.
     /// - Warning: This method returning a path does not imply that a key has been written to disk already. This method only describes where it will be written to.
     public static func publicKeyPath<SecretType: Secret>(for secret: SecretType, in directory: URL) -> String {
-        let keyWriter = OpenSSHPublicKeyWriter()
-        let minimalHex = keyWriter.openSSHMD5Fingerprint(secret: secret).replacingOccurrences(of: ":", with: "")
+        publicKeyPath(forOpenSSHBlob: OpenSSHPublicKeyWriter().data(secret: secret), in: directory)
+    }
+
+    /// The Agent and the macOS client must use the same legacy public filename.
+    public static func publicKeyPath(forOpenSSHBlob blob: Data, in directory: URL) -> String {
+        let minimalHex = OpenSSHPublicKeyWriter().openSSHMD5Fingerprint(blob: blob).replacingOccurrences(of: ":", with: "")
         return directory.appending(component: "\(minimalHex).pub").path(percentEncoded: false)
     }
 

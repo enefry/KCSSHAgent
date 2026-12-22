@@ -48,7 +48,7 @@ import SSHProtocolKit
             switch request {
             case .requestIdentities:
                 await reloadEmptyStores()
-                response = (SSHAgent.Response.agentIdentitiesAnswer.data + identities()).lengthAndData
+                response = (SSHAgent.Response.agentIdentitiesAnswer.data + identities(localNames: false)).lengthAndData
             case .signRequest(let context):
                 let generation = authenticationHandler.generation
                 await reloadEmptyStores()
@@ -116,7 +116,13 @@ import SSHProtocolKit
         }
     }
 
-    private func identities() -> Data {
+    /// Only the in-process terminal receives local key names. Socket clients get public comments.
+    public func terminalIdentities() async -> Data {
+        await reloadEmptyStores()
+        return identities(localNames: true)
+    }
+
+    private func identities(localNames: Bool) -> Data {
         let secrets = storeList.allSecrets
         let grouped = Dictionary(grouping: secrets) { publicKeyWriter.data(secret: $0) }
         var count = 0
@@ -125,7 +131,8 @@ import SSHProtocolKit
             let keyBlob = publicKeyWriter.data(secret: secret)
             guard grouped[keyBlob]?.count == 1 else { continue }
             keyData.append(keyBlob.lengthAndData)
-            keyData.append(publicKeyWriter.comment(secret: secret).lengthAndData)
+            let comment = localNames ? secret.name : publicKeyWriter.comment(secret: secret)
+            keyData.append(comment.lengthAndData)
             count += 1
             for certificate in certificateStore.certificates(for: secret) {
                 keyData.append(certificate.data.lengthAndData)

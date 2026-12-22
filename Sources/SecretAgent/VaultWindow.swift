@@ -1,7 +1,9 @@
 import SwiftUI
+import SecretKit
 import UniformTypeIdentifiers
 import Common
 import VaultKit
+import SSHClient
 import SecretAgentKit
 import CertificateKit
 import SharedXPCServices
@@ -56,18 +58,20 @@ struct VaultWindow: View {
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
+            Button("SSH", systemImage: "terminal") { runtime.showTerminal() }
+                .labelStyle(.titleAndIcon)
             Button(.workspaceRefresh, systemImage: "arrow.clockwise") {
                 Task { await runtime.refresh(); navigation.status = nil }
             }
-            .keyboardShortcut("r").help(String(localized: .workspaceRefresh)).disabled(!runtime.canNavigate)
+            .keyboardShortcut("r").help(String(appLocalized: .workspaceRefresh)).disabled(!runtime.canNavigate)
             Button(.menuLock, systemImage: "lock") {
                 runtime.lock()
-                navigation.status = String(localized: .workspaceCleared)
+                navigation.status = String(appLocalized: .workspaceCleared)
             }
-            .keyboardShortcut("l").help(String(localized: .workspaceLockHelp))
+            .keyboardShortcut("l").help(String(appLocalized: .workspaceLockHelp))
         }
         ToolbarItem(placement: .primaryAction) {
-            let title = navigation.page == .hardware ? String(localized: .menuNewKey) : runtime.creationTitle
+            let title = navigation.page == .hardware ? String(appLocalized: .menuNewKey) : runtime.creationTitle
             Button(title, systemImage: "plus") { runtime.createKey() }
                 .accessibilityLabel(runtime.creationTitle)
                 .labelStyle(.titleAndIcon).buttonStyle(.borderedProminent)
@@ -103,6 +107,14 @@ struct VaultWindow: View {
     @ViewBuilder private var detail: some View {
         let ticket = navigation.editID
         switch navigation.editor {
+        case .batchBackup:
+            BatchBackupView(vault: vault) {
+                navigation.finishEdit(ticket, message: nil)
+            }.id(ticket)
+        case .verifyPassword:
+            VaultPasswordCheck(vault: vault) {
+                navigation.finishEdit(ticket, message: nil)
+            }.id(ticket)
         case .vault(let action):
             VaultEditor(action: action, vault: vault) { message, created in
                 navigation.finishEdit(ticket, message: message, created: created)
@@ -128,10 +140,20 @@ struct VaultWindow: View {
 
     @ViewBuilder private var page: some View {
         switch navigation.page {
-        case .library: SetupView(runtime: runtime)
+        case .library:
+            if vault.lastError == nil, !vault.snapshot.entries.isEmpty {
+                KeyLibraryView(navigation: navigation, entries: vault.snapshot.entries)
+            } else { SetupView(runtime: runtime) }
         case .key(let id):
             if vault.lastError == nil, let entry = vault.snapshot.entries.first(where: { $0.id == id }) {
-                KeyDetailView(runtime: runtime, entry: entry)
+                VStack(spacing: 0) {
+                    Button(.sidebarKeys, systemImage: "chevron.backward") { navigation.page = .library }
+                        .buttonStyle(.borderless)
+                        .keyboardShortcut("[")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 24).padding(.top, 12)
+                    KeyDetailView(runtime: runtime, entry: entry)
+                }
             } else { SetupView(runtime: runtime) }
         case .hardware: StoreListView(runtime: runtime)
         case .authorization: AuthorizationView(runtime: runtime, activity: false)
@@ -154,6 +176,6 @@ struct VaultWindow: View {
             guard runtime.canNavigate else { return }
             navigation.hardwareSelection = .certificate(wrapped.id)
             navigation.page = .hardware
-        } catch { navigation.status = String(localized: .workspaceImportError) }
+        } catch { navigation.status = String(appLocalized: .workspaceImportError) }
     }
 }

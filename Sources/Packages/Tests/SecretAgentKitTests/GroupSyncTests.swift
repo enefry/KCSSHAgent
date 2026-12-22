@@ -57,6 +57,34 @@ private struct Device {
 // Each fixture exercises real vault initialization. Avoid running many memory-
 // intensive password derivations concurrently with deadline-sensitive Agent tests.
 @Suite(.serialized) struct GroupSyncTests {
+    @Test func rebuildRetiresOnlyOldVaultPolicy() async throws {
+        let device = try await Device()
+        let key = device.member(1)
+        let group = try await device.publish([key])
+        let shared = try await device.publish([])
+        let local = PolicyKey(id: .secureEnclave("local-account"), fingerprint: device.member(2).fingerprint)
+        let app = try #require(SigningIdentity("TEAM:app"))
+        var state = PolicySnapshot(hardware: [shared.id: [local]])
+        try state.receive(await device.repo.groups(expected: device.header))
+        let hardwareRule = ApplicationRule(application: app, scope: .group(shared.id, .login), decision: .deny)
+        let global = ApplicationRule(application: app, scope: .all(.login), decision: .ask)
+        state.rules = [
+            ApplicationRule(application: app, scope: .key(key, .login), decision: .ask),
+            ApplicationRule(application: app, scope: .group(group.id, .login), decision: .deny),
+            hardwareRule, global
+        ]
+        let replacement = try await Device()
+        let batch = try await replacement.repo.groups(expected: replacement.header)
+        #expect(throws: PolicyFailure.self) { try state.receive(batch) }
+        #expect(throws: PolicyFailure.self) { try state.retireVault(replacement.vault) }
+        try state.retireVault(device.vault)
+        try state.receive(batch)
+        try state.validate()
+        #expect(state.rules == [hardwareRule, global])
+        #expect(state.resolver.groups[shared.id] == [local])
+        #expect(state.vault == replacement.vault)
+    }
+
     @Test func backgroundVerificationAndIndependentCollections() async throws {
         let a = try await Device()
         let group = try await a.publish([a.member(1)])

@@ -1,4 +1,5 @@
 import SwiftUI
+import SecretKit
 
 struct IntegrationsView: View {
 
@@ -8,7 +9,7 @@ struct IntegrationsView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                WorkspaceHeading(icon: "terminal", title: String(localized: .workspaceIntegrations), subtitle: String(localized: .workspaceIntegrationsHelp))
+                WorkspaceHeading(icon: "terminal", title: String(appLocalized: .workspaceIntegrations), subtitle: String(appLocalized: .workspaceIntegrationsHelp))
                 Picker(.workspaceTool, selection: $selectedInstruction) {
                     ForEach(Instructions().instructions) { group in
                         Section(group.name) {

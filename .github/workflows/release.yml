@@ -22,7 +22,7 @@ jobs:
         APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
       run: ./.github/scripts/signing.sh
     - name: Test
-      run: xcrun xcodebuild -project Sources/Secretive.xcodeproj -scheme PackageTests test
+      run: xcrun xcodebuild -project Sources/KCSSH.xcodeproj -derivedDataPath "$PWD/.noindex/DerivedData" -scheme PackageTests -destination 'platform=macOS' test
       # SPM doesn't seem to pick up on the tests currently?
       # run: swift test --build-system swiftbuild --package-path Sources/Packages
   build:
@@ -45,17 +45,13 @@ jobs:
         APPLE_API_KEY_DATA: ${{ secrets.APPLE_API_KEY_DATA }}
         APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
       run: ./.github/scripts/signing.sh
-    - name: Update Build Number
-      env:
-        TAG_NAME: ${{ github.ref }}
-        RUN_ID: ${{ github.run_id }}
-      run: |
-            export CLEAN_TAG=$(echo $TAG_NAME | sed -e 's/refs\/tags\/v//')
-            sed -i '' -e "s/GITHUB_CI_VERSION/$CLEAN_TAG/g" Sources/Config/Config.xcconfig
-            sed -i '' -e "s/GITHUB_BUILD_NUMBER/1.$RUN_ID/g" Sources/Config/Config.xcconfig
-            sed -i '' -e "s|GITHUB_BUILD_URL|github.com/$GITHUB_REPOSITORY/actions/runs/$RUN_ID|g" Sources/Config/Config.xcconfig
     - name: Build
-      run: IDEEnableNewPackagePIFBuilder=NO xcrun xcodebuild -project Sources/Secretive.xcodeproj -scheme Secretive -configuration Release -archivePath Archive.xcarchive archive
+      run: |
+        IDEEnableNewPackagePIFBuilder=NO xcrun xcodebuild -project Sources/KCSSH.xcodeproj \
+          -derivedDataPath "$PWD/.noindex/DerivedData" -scheme KCSSHMac -configuration Release \
+          -destination 'generic/platform=macOS' -archivePath Archive.xcarchive \
+          CI_VERSION="${GITHUB_REF_NAME#v}" CURRENT_PROJECT_VERSION="1.$GITHUB_RUN_ID" \
+          CI_BUILD_LINK="https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" archive
     - name: Verify bundled localizations
       run: python3 -I Scripts/verify_localizations.py Archive.xcarchive/Products/Applications/KCSSH.app
     - name: Move to Artifact Folder

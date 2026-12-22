@@ -10,6 +10,7 @@ let package = Package(
         .macOS(.v15), .iOS(.v18)
     ],
     products: [
+        .library(name: "SSHClient", targets: ["SSHClient"]),
         .library(name: "VaultKit", targets: ["VaultKit"]),
         .library(
             name: "SecretKit",
@@ -49,8 +50,20 @@ let package = Package(
             targets: ["SSHProtocolKit"]),
     ],
     dependencies: [
+        .package(url: "https://github.com/Lakr233/libghostty-spm.git", revision: "b18e91f82e56824adbea4c8c924a0291fd251b29"),
+        .package(url: "https://github.com/Lakr233/libssh2-spm.git", revision: "d211fdf8587532cd952927d9f9f3f5167ce6a77f"),
     ],
     targets: [
+        .target(name: "SSHClient", dependencies: [
+            .product(name: "GhosttyTerminal", package: "libghostty-spm"),
+            .product(name: "CSSH2", package: "libssh2-spm"),
+            "SSHProtocolKit", "SecretKit", "VaultKit",
+            .target(name: "Common", condition: .when(platforms: [.macOS])),
+        ], resources: [.process("Resources")], swiftSettings: swiftSettings),
+        .testTarget(name: "SSHClientTests", dependencies: [
+            "SSHClient", "SSHProtocolKit", "SecretKit", "VaultKit",
+            .product(name: "GhosttyTerminal", package: "libghostty-spm"),
+        ], swiftSettings: swiftSettings),
         .target(name: "CArgon2", path: "Sources/CArgon2", exclude: ["LICENSE", "README.md"],
                 cSettings: [.define("ARGON2_NO_THREADS")]),
         .target(name: "VaultKit", dependencies: ["SecretKit", "SSHProtocolKit", "CArgon2"],
@@ -100,7 +113,7 @@ let package = Package(
         ),
         .testTarget(
             name: "SecretAgentKitTests",
-            dependencies: ["SecretAgentKit", "VaultKit"],
+            dependencies: ["SecretAgentKit", "VaultKit", "SSHClient"],
         ),
         .target(
             name: "SSHProtocolKit",

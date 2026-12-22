@@ -9,13 +9,13 @@ enum WorkspacePage: Hashable {
 
     var title: String {
         switch self {
-        case .library, .key: String(localized: .workspaceIcloud)
-        case .hardware: String(localized: .workspaceHardware)
-        case .authorization: String(localized: .workspaceAuthorization)
-        case .activity: String(localized: .workspaceActivity)
-        case .integrations: String(localized: .workspaceIntegrations)
-        case .settings: String(localized: .workspaceSettings)
-        case .about: String(localized: .aboutMenuBarTitle)
+        case .library, .key: String(appLocalized: .workspaceIcloud)
+        case .hardware: String(appLocalized: .workspaceHardware)
+        case .authorization: String(appLocalized: .workspaceAuthorization)
+        case .activity: String(appLocalized: .workspaceActivity)
+        case .integrations: String(appLocalized: .workspaceIntegrations)
+        case .settings: String(appLocalized: .workspaceSettings)
+        case .about: String(appLocalized: .aboutMenuBarTitle)
         }
     }
 }
@@ -23,11 +23,22 @@ enum WorkspacePage: Hashable {
 @Observable @MainActor
 final class WorkspaceNavigation {
     enum Editor {
-        case vault(VaultAction), rule(PolicyDraft), hardware(HardwareEditor), group(GroupEdit)
+        case vault(VaultAction), verifyPassword, batchBackup, rule(PolicyDraft), hardware(HardwareEditor), group(GroupEdit)
     }
 
     var page = WorkspacePage.library {
-        didSet { if page != oldValue { status = nil } }
+        didSet {
+            if page != oldValue { status = nil }
+            if case .key(let id) = page { librarySelection = id }
+        }
+    }
+    // Key details belong to the library, not to individual sidebar destinations.
+    var sidebarPage: WorkspacePage {
+        get {
+            if case .key = page { return .library }
+            return page
+        }
+        set { page = newValue }
     }
     var editor: Editor? {
         didSet { if editor != nil { editID = UUID() } }
@@ -36,7 +47,9 @@ final class WorkspaceNavigation {
     var status: String?
     var choosingBackup = false
     var hardwareSelection: HardwareSelection?
+    var librarySelection: String?
     var search = ""
+    var activityEvent: AuthenticationHandler.Event?
     var authorizationTab = AuthorizationTab.application
     var authorizationKey: PolicyKey?
     var authorizationApp: SigningIdentity?
@@ -48,6 +61,7 @@ final class WorkspaceNavigation {
     }
 
     func abandonEdit() {
+        activityEvent = nil
         editID = UUID()
         editor = nil
         status = nil
@@ -57,6 +71,7 @@ final class WorkspaceNavigation {
 
     func reset() {
         abandonEdit()
+        librarySelection = nil
         hardwareSelection = nil
         authorizationKey = nil
         authorizationApp = nil
@@ -65,9 +80,12 @@ final class WorkspaceNavigation {
     }
 
     func invalidateVaultEditor() {
+        activityEvent = nil
         // A successful change can invalidate the vault before perform() returns.
         // Remove the sensitive form now, but allow that operation to report its result.
         if case .vault = editor { editor = nil }
+        if case .batchBackup = editor { abandonEdit() }
+        if case .verifyPassword = editor { abandonEdit() }
         if case .group = editor { abandonEdit() }
         if case .rule = editor { abandonEdit() }
         choosingBackup = false
@@ -96,11 +114,11 @@ final class WorkspaceNavigation {
     }
 
     func reconcile(_ entries: [VaultEntry]) {
-        switch page {
-        case .key(let id) where entries.contains(where: { $0.id == id }): return
-        case .key, .library:
-            page = entries.first.map { .key($0.id) } ?? .library
-        default: return
+        if let librarySelection, !entries.contains(where: { $0.id == librarySelection }) {
+            self.librarySelection = nil
+        }
+        if case .key(let id) = page, !entries.contains(where: { $0.id == id }) {
+            page = .library
         }
     }
 }
@@ -109,60 +127,20 @@ struct WorkspaceSidebar: View {
     let runtime: Runtime
     @Bindable var navigation: WorkspaceNavigation
 
-    private var entries: [VaultEntry] {
-        runtime.vault.lastError == nil ? runtime.vault.snapshot.entries : []
-    }
-
-    private var filtered: [VaultEntry] {
-        let query = navigation.search.trimmingCharacters(in: .whitespacesAndNewlines)
-        return entries.filter {
-            query.isEmpty || $0.secret.name.localizedCaseInsensitiveContains(query) ||
-                $0.secret.fingerprint.localizedCaseInsensitiveContains(query)
-        }
-    }
-
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField(String(localized: .sidebarSearch), text: $navigation.search)
-                    .textFieldStyle(.plain)
-                    .onSubmit { if let first = filtered.first { navigation.page = .key(first.id) } }
-                if !navigation.search.isEmpty {
-                    Button(.sidebarClear, systemImage: "xmark.circle.fill") { navigation.search = "" }
-                        .buttonStyle(.plain).foregroundStyle(.secondary).labelStyle(.iconOnly)
-                }
-            }
-            .padding(8)
-            .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 9))
-            .padding(.horizontal, 13).padding(.top, 6).padding(.bottom, 8)
-            List(selection: $navigation.page) {
-                Section {
-                    if entries.isEmpty {
-                        let title = runtime.vault.snapshot.hasHeader ? String(localized: .sidebarKeys) : String(localized: .workspaceSetup)
-                        sidebarLabel(runtime.vault.lastError != nil ? String(localized: .sidebarVault) : title, "lock.icloud")
-                            .tag(WorkspacePage.library)
-                    } else if filtered.isEmpty {
-                        Text(.sidebarEmpty).foregroundStyle(.secondary).selectionDisabled()
-                    } else {
-                        ForEach(filtered) { entry in
-                            Label(entry.secret.name, systemImage: entry.enabled ? "key" : "key.slash")
-                                .lineLimit(1).truncationMode(.middle)
-                                .help(entry.secret.name + " · " + entry.secret.fingerprint)
-                                .tag(WorkspacePage.key(entry.id))
-                        }
-                    }
-                } header: {
-                    HStack {
-                        Text(.workspaceIcloud)
-                        Spacer()
-                        Text("\(entries.count)").monospacedDigit().padding(.trailing, 12)
-                    }
+            List(selection: $navigation.sidebarPage) {
+                Section(.sidebarKeys) {
+                    sidebarLabel(WorkspacePage.library.title, "lock.icloud")
+                        .badge(runtime.vault.lastError == nil ? runtime.vault.snapshot.entries.count : 0)
+                        .tag(WorkspacePage.library)
+                    item(.hardware, "cpu")
                 }
                 Section(.sidebarManage) {
-                    item(.hardware, "cpu")
-                    item(.authorization, "checkmark.shield")
+                    // On macOS a badge outside the tag makes this sidebar row unselectable.
+                    sidebarLabel(WorkspacePage.authorization.title, "checkmark.shield")
                         .badge(runtime.handler.pendingGroupReviews)
+                        .tag(WorkspacePage.authorization)
                     item(.activity, "clock.arrow.circlepath")
                     item(.integrations, "terminal")
                     item(.settings, "slider.horizontal.3")
@@ -178,7 +156,7 @@ struct WorkspaceSidebar: View {
                         Text(verbatim: "KCSSH").font(.headline)
                         HStack(spacing: 5) {
                             Circle().fill(runtime.startupError == nil ? Color.green : .red).frame(width: 7, height: 7)
-                            Text(runtime.startupError == nil ? String(localized: .sidebarRunning) : String(localized: .sidebarFailed))
+                            Text(runtime.startupError == nil ? String(appLocalized: .sidebarRunning) : String(appLocalized: .sidebarFailed))
                                 .font(.callout).foregroundStyle(.secondary)
                         }
                     }
@@ -186,7 +164,7 @@ struct WorkspaceSidebar: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain).padding(14).help(String(localized: .aboutMenuBarTitle))
+            .buttonStyle(.plain).padding(14).help(String(appLocalized: .aboutMenuBarTitle))
         }
         .navigationSplitViewColumnWidth(min: 200, ideal: 228, max: 320)
     }
@@ -238,7 +216,7 @@ struct WorkspaceHeading: View {
                     if let enabled {
                         Text("·")
                         Circle().fill(enabled ? Color.green : .orange).frame(width: 7, height: 7)
-                        Text(enabled ? String(localized: .keyEnabled) : String(localized: .keyDisabled))
+                        Text(enabled ? String(appLocalized: .keyEnabled) : String(appLocalized: .keyDisabled))
                     }
                 }
                 .font(.callout).foregroundStyle(.secondary)
